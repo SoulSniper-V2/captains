@@ -3,6 +3,8 @@ import { EnvironmentId, type ScheduledTask, ThreadGroup, ThreadId } from "./cont
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
+import { addressed, askText } from "./ask";
+import { AURA_FRAMES, auraFrame, auraLevel, burstFrame } from "./aura";
 import {
   arrangeSidebar,
   captainBrief,
@@ -270,6 +272,71 @@ describe("crew arrow", () => {
     const back = toggleCrewChoice(toggleCrewChoice(none, "cap", false), "cap", false);
     expect(isCrewOpen(back, "cap", true)).toBe(true);
   });
+});
+
+describe("asking a captain", () => {
+  const all = partition([
+    captain("a", null, { title: "Fixer" }),
+    captain("b", null, { title: "Fixer Two" }),
+    captain("c", null, { title: "growth" }),
+  ]).captains;
+  const to = (text: string) => {
+    const { captain, message } = addressed(text, all);
+    return [captain?.thread.title ?? null, message];
+  };
+
+  it("finds the captain a message starts with", () => {
+    expect(to("@growth write a post")).toEqual(["growth", "write a post"]);
+    expect(to("@GRO write a post")).toEqual(["growth", "write a post"]);
+    expect(to("@fixer two, look at this")).toEqual(["Fixer Two", "look at this"]);
+    expect(to("@fixer look at this")).toEqual(["Fixer", "look at this"]);
+  });
+
+  it("leaves other text alone", () => {
+    expect(to("mail me@growth.com")).toEqual([null, "mail me@growth.com"]);
+    expect(to("@nobody hi")).toEqual([null, "@nobody hi"]);
+    expect(to("@")).toEqual([null, "@"]);
+  });
+
+  it("points to a shared thread, with the machine only when it is another one", () => {
+    const [captain] = all;
+    expect(askText("Look", captain!, null)).toBe("Look");
+    const near = askText("Look", captain!, thread("x", { title: "Bug" }));
+    expect(near).toContain('"Bug" (x)');
+    expect(near).not.toContain("environmentId");
+    const far = thread("x", { environmentId: EnvironmentId.make("other") });
+    expect(askText("Look", captain!, far)).toContain("environmentId other");
+  });
+});
+
+describe("aura", () => {
+  const lit = (rows: ReadonlyArray<string>) => rows.join("").replaceAll(".", "").length;
+  const frames = Array.from({ length: AURA_FRAMES }, (_, index) => index);
+
+  it("grows with the threads that run", () => {
+    expect([0, 1, 2, 3, 9].map(auraLevel)).toEqual([1, 2, 2, 3, 3]);
+    for (const index of frames) {
+      expect(lit(auraFrame(1, index))).toBeLessThan(lit(auraFrame(2, index)));
+      expect(lit(auraFrame(2, index))).toBeLessThan(lit(auraFrame(3, index)));
+    }
+  });
+
+  it("loops, and the burst ends on nothing", () => {
+    expect(auraFrame(2, AURA_FRAMES)).toEqual(auraFrame(2, 0));
+    expect(lit(burstFrame(0))).toBeGreaterThan(0);
+    expect(lit(burstFrame(AURA_FRAMES - 1))).toBe(0);
+  });
+});
+
+describe("faces", () => {
+  it.each(SPRITES.map((sprite) => [sprite.icon, sprite.rows] as const))(
+    "%s fits its grid and has eyes",
+    (_, rows) => {
+      expect(rows.length).toBeLessThanOrEqual(14);
+      for (const row of rows) expect(row).toMatch(/^[#o.]{14}$/u);
+      expect(rows.join("")).toContain("oo");
+    },
+  );
 });
 
 describe("arrangement", () => {

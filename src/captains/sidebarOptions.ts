@@ -29,6 +29,7 @@ const Options = Schema.Struct({
   rows: RowStyle.pipe(Schema.withDecodingDefault(Effect.succeed("full" as const))),
   captains: CaptainSize.pipe(Schema.withDecodingDefault(Effect.succeed("large" as const))),
   motion: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  aura: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   hiddenViews: Names.pipe(Schema.withDecodingDefault(Effect.succeed(NO_NAMES))),
 });
 export type SidebarOptions = typeof Options.Type;
@@ -39,6 +40,7 @@ export const DEFAULT_OPTIONS: SidebarOptions = {
   rows: "full",
   captains: "large",
   motion: true,
+  aura: true,
   hiddenViews: NO_NAMES,
 };
 

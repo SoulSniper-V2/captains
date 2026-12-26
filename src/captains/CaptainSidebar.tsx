@@ -22,7 +22,14 @@ import {
   MessagesSquareIcon,
   PlusIcon,
 } from "lucide-react";
-import { type CSSProperties, Fragment, type MouseEvent, type ReactNode, useState } from "react";
+import {
+  type CSSProperties,
+  Fragment,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
 import { create } from "zustand";
 
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -35,9 +42,12 @@ import { ProjectFavicon, ThreadGroupIcon } from "../ProjectFavicon";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
 import { ThreadHoverCardTrigger } from "../ThreadHoverCard";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuShortcut, MenuTrigger } from "../ui/menu";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import { cn, randomUUID } from "~/lib/utils";
+import { ASK_SHORTCUT, AskDialog, isAskShortcut } from "./AskDialog";
 import { CalendarView } from "./CalendarView";
+import { CaptainAura } from "./CaptainAura";
 import { CaptainCard, moodOf, nextRunLabel, PresenceBadge } from "./CaptainCard";
 import { CaptainDialog, SectionDialog } from "./CaptainDialog";
 import {
@@ -79,6 +89,7 @@ type Thread = EnvironmentThreadShell;
 type Request =
   | { readonly kind: "captain"; readonly captain: Captain | null; readonly section: string | null }
   | { readonly kind: "promote"; readonly thread: Thread }
+  | { readonly kind: "ask"; readonly captain: Captain | null }
   | { readonly kind: "routines"; readonly captain: Captain }
   | {
       readonly kind: "section";
@@ -291,9 +302,23 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     return (await readLocalApi()?.contextMenu.show(items, position, source)) ?? null;
   };
 
+  const hasCaptains = captains.length > 0;
+  useEffect(() => {
+    if (!hasCaptains) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !isAskShortcut(event)) return;
+      event.preventDefault();
+      // Leaves a dialog that is already open alone.
+      if (useRequest.getState().request === null) open({ kind: "ask", captain: null });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [hasCaptains]);
+
   const captainMenu = async (event: MouseEvent, captain: Captain) => {
     const { thread } = captain;
     const picked = await showMenu<string>(event, [
+      { id: "ask", label: "Send a message…" },
       { id: "edit", label: "Edit captain…" },
       { id: "routines", label: "Routines…" },
       { id: "new-thread", label: "New thread under this captain" },
@@ -321,7 +346,8 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
       { id: "archive", label: "Archive captain", destructive: true },
     ]);
     if (picked === null) return;
-    if (picked === "edit") open({ kind: "captain", captain, section: null });
+    if (picked === "ask") open({ kind: "ask", captain });
+    else if (picked === "edit") open({ kind: "captain", captain, section: null });
     else if (picked === "routines") open({ kind: "routines", captain });
     else if (picked === "new-thread")
       props.onNewThread(
@@ -588,10 +614,21 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
   const mood = (captain: Captain) =>
     options.motion ? moodOf(captainPresence(captain), activityOf(captain.thread), now) : undefined;
 
+  const running = (captain: Captain) =>
+    captain.workers.filter((worker) => presenceOf(worker) === "working").length;
+  const aura = (captain: Captain) =>
+    options.aura ? (
+      <CaptainAura
+        presence={captainPresence(captain)}
+        runningThreads={running(captain)}
+        motion={options.motion}
+      />
+    ) : null;
+
   /** One line under the name: what the user most needs to know about this captain now. */
   const statusLine = (captain: Captain): ReactNode => {
     const own = presenceOf(captain.thread);
-    const busy = captain.workers.filter((worker) => presenceOf(worker) === "working").length;
+    const busy = running(captain);
     if (captainPresence(captain) === "attention")
       return <span className="text-amber-600 dark:text-amber-400">Needs your answer</span>;
     if (own === "working" || busy > 0)
@@ -661,10 +698,11 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
             }
           >
             <span className="relative shrink-0">
+              {aura(captain)}
               <PixelAvatar
                 look={captain.look}
                 mood={mood(captain)}
-                className={isTiny ? "size-5" : "size-9"}
+                className={cn("relative", isTiny ? "size-5" : "size-9")}
               />
               <span
                 className={cn("absolute -end-1.5 -bottom-0.5 flex", isTiny && TINY_BADGE_CLASS)}
@@ -767,20 +805,18 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
             />
           }
         >
-          {isActive || presence === "working" ? (
+          {isActive ? (
             <span
               aria-hidden
-              className={cn(
-                "pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_38%,color-mix(in_srgb,var(--captain-hue)_30%,transparent),transparent_68%)]",
-                presence === "working" && options.motion && "captain-glow",
-              )}
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_38%,color-mix(in_srgb,var(--captain-hue)_30%,transparent),transparent_68%)]"
             />
           ) : null}
           <span className="relative transition-transform duration-150 group-hover/captain-row:-translate-y-0.5 motion-reduce:transition-none">
+            {aura(captain)}
             <PixelAvatar
               look={captain.look}
               mood={mood(captain)}
-              className={isTiny ? "size-7" : isSmall ? "size-8" : "size-12"}
+              className={cn("relative", isTiny ? "size-7" : isSmall ? "size-8" : "size-12")}
             />
             <span className={cn("absolute -end-1.5 bottom-0 flex", isTiny && TINY_BADGE_CLASS)}>
               <PresenceBadge presence={presence} />
@@ -920,6 +956,13 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     );
   };
 
+  const openThread = props.threads.find((thread) => threadKeyOf(thread) === routeThreadKey) ?? null;
+  /** The captain whose chat is open, or the one that runs the open thread. */
+  const nearestCaptain = captains.find(
+    (captain) =>
+      captain.key === routeThreadKey ||
+      captain.workers.some((worker) => threadKeyOf(worker) === routeThreadKey),
+  );
   // Outside the lists: a thread's menu can open these from search or a view too.
   const captainDialogProps = {
     sections: sectionNames,
@@ -947,6 +990,30 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
           promote={request.thread}
           section={request.thread.group ? sectionNameOf(request.thread.group) : null}
           {...captainDialogProps}
+        />
+      ) : null}
+      {request?.kind === "ask" && hasCaptains ? (
+        <AskDialog
+          captains={captains}
+          initial={request.captain ?? nearestCaptain ?? captains[0]!}
+          openThread={openThread}
+          statusOf={statusLine}
+          onSend={async (captain, text) => {
+            const sent = await actions.ask(captain, text);
+            if (sent && captain.key !== routeThreadKey)
+              toastManager.add(
+                stackedThreadToast({
+                  type: "success",
+                  title: `Sent to ${captain.thread.title}`,
+                  actionProps: {
+                    children: "Open",
+                    onClick: () => props.onOpen(refOf(captain.thread)),
+                  },
+                }),
+              );
+            return sent;
+          }}
+          onClose={close}
         />
       ) : null}
       {request?.kind === "routines" ? (
@@ -1048,6 +1115,12 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
                     New captain…
                   </MenuItem>
                   <MenuItem onClick={() => newSection([])}>New section…</MenuItem>
+                  {hasCaptains ? (
+                    <MenuItem onClick={() => open({ kind: "ask", captain: null })}>
+                      Ask a captain…
+                      <MenuShortcut>{ASK_SHORTCUT}</MenuShortcut>
+                    </MenuItem>
+                  ) : null}
                 </MenuPopup>
               </Menu>
               <CustomizePanel

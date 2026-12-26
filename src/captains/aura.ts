@@ -1,0 +1,72 @@
+import { pixelPath } from "./pixels";
+
+/*
+ * The field around a captain that is working: ordered dither, drawn in the captain's own pixels.
+ * Frames sit side by side in one SVG that is only a mask, so each captain colors it, and playing it
+ * is a stepped transform that the browser runs without repainting.
+ */
+
+/** Cells across one frame. A face is 14, so the field reaches 6 past each side of it. */
+export const AURA_GRID = 26;
+export const AURA_FRAMES = 12;
+
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((n) => (n + 0.5) / 16);
+const MIDDLE = (AURA_GRID - 1) / 2;
+
+/** How far the field reaches, in cells, for a captain working alone, with a crew, or a big one. */
+const REACH = [9.5, 11.5, 13] as const;
+export type AuraLevel = 1 | 2 | 3;
+
+/** One more level for the first running thread, and another from the third. */
+export const auraLevel = (runningThreads: number): AuraLevel =>
+  runningThreads >= 3 ? 3 : runningThreads >= 1 ? 2 : 1;
+
+function frame(light: (x: number, y: number) => number): ReadonlyArray<string> {
+  return Array.from({ length: AURA_GRID }, (_, y) =>
+    Array.from({ length: AURA_GRID }, (_, x) =>
+      light(x - MIDDLE, y - MIDDLE) > BAYER[(y % 4) * 4 + (x % 4)]! ? "#" : ".",
+    ).join(""),
+  );
+}
+
+/** Flames that rise off the captain. Whole waves per loop, so the last frame meets the first. */
+export function auraFrame(level: AuraLevel, index: number): ReadonlyArray<string> {
+  const turn = (index / AURA_FRAMES) * 2 * Math.PI;
+  return frame((x, y) => {
+    const lick =
+      1.6 * Math.sin(x * 0.9 + y * 0.45 + turn) + 1.1 * Math.sin(x * 1.7 - y * 0.6 - 2 * turn);
+    // Tall above, short below, like a flame.
+    const distance = Math.hypot(x, y < 0 ? y * 0.88 : y * 1.2);
+    // Dark right behind the face, so its gaps and edges stay clear.
+    if (distance < 5) return 0;
+    const reach = REACH[level - 1]!;
+    return Math.min(0.72, (reach + (y < 2 ? lick : 0) - distance) / (reach - 3.5));
+  });
+}
+
+/** A ring that leaves the captain once, when it finishes. */
+export function burstFrame(index: number): ReadonlyArray<string> {
+  const progress = index / (AURA_FRAMES - 1);
+  const radius = 5 + 8 * (1 - (1 - progress) ** 2);
+  return frame((x, y) => (1 - progress) * 1.15 * (1 - Math.abs(Math.hypot(x, y) - radius) / 2.2));
+}
+
+function sheet(draw: (index: number) => ReadonlyArray<string>): string {
+  const paths = Array.from(
+    { length: AURA_FRAMES },
+    (_, index) =>
+      `<path transform="translate(${index * AURA_GRID} 0)" d="${pixelPath(draw(index), "#")}"/>`,
+  ).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${AURA_GRID * AURA_FRAMES} ${AURA_GRID}" preserveAspectRatio="none" shape-rendering="crispEdges">${paths}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
+const sheets = new Map<AuraLevel | "burst", string>();
+/** The CSS mask for a level or the burst, drawn the first time it is needed. */
+export function auraSheet(kind: AuraLevel | "burst"): string {
+  const known = sheets.get(kind);
+  if (known !== undefined) return known;
+  const drawn = sheet(kind === "burst" ? burstFrame : (index) => auraFrame(kind, index));
+  sheets.set(kind, drawn);
+  return drawn;
+}
