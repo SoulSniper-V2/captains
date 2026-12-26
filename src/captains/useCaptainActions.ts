@@ -331,6 +331,22 @@ export function useCaptainActions() {
     );
   };
 
+  /** Sends a message the way the captain's own composer would, also while it works. */
+  const ask = async ({ thread }: Captain, text: string): Promise<boolean> =>
+    landed(
+      `Could not reach ${thread.title}`,
+      await startTurn({
+        environmentId: thread.environmentId,
+        input: {
+          threadId: thread.id,
+          message: { messageId: newMessageId(), role: "user", text, attachments: [] },
+          modelSelection: thread.modelSelection,
+          runtimeMode: thread.runtimeMode,
+          interactionMode: thread.interactionMode,
+        },
+      }),
+    );
+
   const placeCaptain = (captain: Captain, place: Pick<CaptainTraits, "tile" | "section">) =>
     edit(captain, { ...captain, ...place, name: captain.thread.title });
 
@@ -417,6 +433,7 @@ export function useCaptainActions() {
     placeCaptain,
     promote,
     joinCrew,
+    ask,
     moveThreads,
     editSection,
     dissolveSection,

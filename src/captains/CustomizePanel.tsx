@@ -144,6 +144,11 @@ export function CustomizePanel(props: {
               onChange={(motion) => changeOptions({ motion })}
             />
             <Toggle
+              label="Aura while they work"
+              checked={options.aura}
+              onChange={(aura) => changeOptions({ aura })}
+            />
+            <Toggle
               label="Section icons and colors"
               checked={options.icons}
               onChange={(icons) => changeOptions({ icons })}

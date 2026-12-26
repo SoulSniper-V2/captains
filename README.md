@@ -14,11 +14,15 @@ You don't fork the app. T3 Code has a menu item, **View → Use Custom Frontend�
 - **A chief of staff.** Captains can give each other work and send back the result. Ask the chief for something, and it goes to whichever captain owns that job.
 - **Ready-made captains.** Start from a chief of staff, bug fixer, reviewer or changelog writer, and change what you like.
 - **Drag to hand off.** Drop any thread on a captain and it joins that captain's crew.
-- **18 pixel faces.** They blink, and they light up while they work.
+- **24 pixel faces.** They blink, doze off and wave when they need you.
+- **Aura.** A captain at work gets one in its own color. The more threads it has running, the bigger it gets.
+- **Ask from anywhere.** Press ⌥⌘K (Ctrl+Alt+K on Windows and Linux) and send a captain a message without leaving your thread. Type `@` and a name to switch, and point it at the thread you're in if you want.
 - **Hover for the news.** What a captain is doing right now, the last thing it said, and what its crew is up to.
 - **Sections.** Group threads by hand, with an icon and a color. Running threads collect under Working.
 - **Routines and a calendar.** Wake a captain on a schedule and see the week ahead.
 - **A Customize panel.** Big tiles, small tiles, tiny faces or a list. Full, compact or one-line threads. Turn off what you don't want.
+
+<img src="media/aura.gif" width="256" alt="Five captains in the sidebar. The ones that are working have a flickering pixel aura in their own color">
 
 | | |
 | --- | --- |
@@ -57,9 +61,11 @@ To go back, choose **View → Restore Bundled Frontend**.
 
 ### Versions
 
-Works with v0.1.17 and newer. If a new nightly changes the same lines Captains does, the installer builds the interface from the last version that fits, and you can run it again once Captains catches up.
+Works with v0.1.17 and newer. If a new nightly changes the same lines Captains does, the installer builds the interface from the last version that fits, and you can run it again once Captains catches up. A [daily check](https://github.com/SoulSniper-V2/captains/actions/workflows/test.yml) tries the newest nightly.
 
-I've only run the installer on macOS. On Linux, add your version: `curl -fsSL https://raw.githubusercontent.com/SoulSniper-V2/captains/main/install.sh | bash -s -- 0.1.17`
+The installer runs on macOS, Linux and Windows. On Windows, use Git Bash, which comes with [Git](https://git-scm.com/downloads/win).
+
+It finds your version by itself, except for the Linux AppImage. For that one, or for any other version, add it at the end: `curl -fsSL https://raw.githubusercontent.com/SoulSniper-V2/captains/main/install.sh | bash -s -- 0.1.18`
 
 ### When T3 Code updates
 
@@ -83,6 +89,6 @@ Known gaps: the new text is English only, and it doesn't pass T3 Code's own lint
 
 ## Thanks
 
-To [Julius Marminge](https://github.com/juliusmarminge), who built [custom frontends](https://github.com/pingdotgg/t3code/pull/51214), and to Theo and everyone at T3 Tools for keeping T3 Code open source.
+To [Enzo](https://github.com/edlsh), whose fork found two bugs and fixed them. To [Julius Marminge](https://github.com/juliusmarminge), who built [custom frontends](https://github.com/pingdotgg/t3code/pull/51214), and to Theo and everyone at T3 Tools for keeping T3 Code open source.
 
 MIT. Captains is © 2026 SoulSniper-V2. It's built on T3 Code's source, © 2026 T3 Tools Inc., so both names are in the license. See [LICENSE](LICENSE). The license covers the code, not the T3 Code name or logo.

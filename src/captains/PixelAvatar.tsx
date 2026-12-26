@@ -2,23 +2,11 @@ import type { CSSProperties } from "react";
 
 import { cn } from "~/lib/utils";
 import "./captains.css";
-import { LOOK_COLORS, SPRITES } from "./sprites";
 import type { CaptainLook } from "./captains.logic";
+import { pixelPath } from "./pixels";
+import { FIRST_SPRITES, LOOK_COLORS, SPRITES } from "./sprites";
 
 const GRID = 14;
-
-function pixelPath(rows: ReadonlyArray<string>, mark: string): string {
-  let path = "";
-  rows.forEach((row, y) => {
-    for (let x = 0; x < row.length; x++) {
-      if (row[x] !== mark) continue;
-      const start = x;
-      while (row[x + 1] === mark) x++;
-      path += `M${start} ${y}h${x - start + 1}v1h-${x - start + 1}z`;
-    }
-  });
-  return path;
-}
 
 const PATHS = new Map(
   SPRITES.map(({ icon, rows }) => [
@@ -32,7 +20,7 @@ export function spriteFor(icon: string): string {
   if (PATHS.has(icon)) return icon;
   let hash = 0;
   for (const char of icon) hash = (Math.imul(hash, 31) + char.codePointAt(0)!) >>> 0;
-  return SPRITES[hash % SPRITES.length]!.icon;
+  return SPRITES[hash % FIRST_SPRITES]!.icon;
 }
 
 export type Mood = "awake" | "working" | "attention" | "asleep";

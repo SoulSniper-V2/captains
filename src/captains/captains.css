@@ -4,6 +4,15 @@
   transform-origin: center;
 }
 
+.captain-aura {
+  opacity: 0.5;
+}
+
+/* Only ever seen moving. */
+.captain-burst {
+  transform: translateX(-100%);
+}
+
 [data-mood="asleep"] .captain-eyes {
   transform: translateY(40%) scaleY(0.4);
 }
@@ -43,8 +52,12 @@
     animation: captain-lift 0.16s ease-out both;
   }
 
-  .captain-glow {
-    animation: captain-glow 2.8s ease-in-out infinite;
+  .captain-aura {
+    animation: captain-frames 1.3s steps(var(--captain-frames), end) infinite;
+  }
+
+  .captain-burst {
+    animation: captain-frames 0.7s steps(var(--captain-frames), end) both;
   }
 }
 
@@ -107,8 +120,13 @@
   }
 }
 
-@keyframes captain-glow {
-  50% {
-    opacity: 0.45;
+/* Plays a strip of frames by sliding it one frame at a time. */
+@keyframes captain-frames {
+  from {
+    transform: none;
+  }
+
+  to {
+    transform: translateX(-100%);
   }
 }

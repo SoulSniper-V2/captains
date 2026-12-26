@@ -529,7 +529,7 @@ When the user asks, change it; do not explain how. \`t3_thread_list\` with \`all
 - A section is a thread group. To make one, or move a thread into one, call \`t3_thread_group\` with action "group" and {"id", "name", "icon"}: reuse the exact group of a thread already in that section, or use a new UUID and a short name. A thread in another group needs "ungroup" first. "ungroup" sends it back to Chats. To rename a section, send the new name with the same id for every member.
 - \`t3_thread_organize\` pins, snoozes, settles, archives, and marks unread. \`t3_thread_update\` renames.
 - Your own place is your group: ${JSON.stringify(group)}. Its name reads "name: subtitle @ section". To change your subtitle, section or look, send action "group" for this thread with the same id and a new name or icon. No "@ section" puts you at the top. Pinning this thread makes you a big tile there. Never ungroup this thread.
-- Looks are Lucide icons with a creature: hard-hat, video, package, clapperboard, megaphone, graduation-cap, handshake, compass, bot, ghost, cat, rocket, flask-conical, mail, shield, bug, coffee, chart-column.
+- Looks are Lucide icons with a creature: hard-hat, video, package, clapperboard, megaphone, graduation-cap, handshake, compass, bot, ghost, cat, rocket, flask-conical, mail, shield, bug, coffee, chart-column, crown, flame, wand-sparkles, skull, bird, gem.
 - To create another captain, launch a thread with a brief like this one, then for that thread "ungroup" and "group" with id \`captain-<its thread id>\` (at most 64 characters; replace anything but letters, digits, _ and - with -), the name format above, and an icon.
 
 ## Remember
