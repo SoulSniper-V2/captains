@@ -1,0 +1,92 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # T3 Code ships several nightlies a day. This finds the one that stops Captains from fitting.
+  schedule:
+    - cron: "17 13 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  versions:
+    name: T3 Code ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["0.1.17", "0.1.18", newest nightly]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install
+        run: |
+          version="${{ matrix.version }}"
+          if [ "$version" = "newest nightly" ]; then
+            version="$(git ls-remote --tags https://github.com/pingdotgg/t3code.git 'v*-nightly.*' |
+              sed -n 's#.*refs/tags/v\([^^]*\)$#\1#p' | sort -V | tail -n 1)"
+          fi
+          ./install.sh "$version" | tee install.log
+          if grep -q "isn't updated for" install.log; then
+            echo "::error::Captains needs a new patch for T3 Code $version"
+            exit 1
+          fi
+      - name: Tests
+        run: |
+          export PATH="$HOME/.captains/tools/bin:$PATH" VP_HOME="$HOME/.captains/tools"
+          cd ~/t3code-captains/apps/web && vp test run src/components/captains
+      - name: Types
+        run: |
+          export PATH="$HOME/.captains/tools/bin:$PATH" VP_HOME="$HOME/.captains/tools"
+          cd ~/t3code-captains/apps/web
+          vp exec effect-tsgo tsrs --noEmit > types.log || true
+          # Only the interface. Some of T3 Code's own packages don't pass on their own.
+          if grep '^src/' types.log; then exit 1; fi
+
+  # With the real app installed, and no version passed.
+  desktop:
+    name: Install on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      T3CODE: "0.1.18"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install T3 Code
+        run: |
+          get() { gh release download "v$T3CODE" -R pingdotgg/t3code -p "$1"; }
+          case "$RUNNER_OS" in
+            macOS)
+              get "T3-Code-$T3CODE-arm64.zip"
+              ditto -x -k "T3-Code-$T3CODE-arm64.zip" /Applications ;;
+            Linux)
+              get "T3-Code-$T3CODE-amd64.deb"
+              sudo apt-get install -y "./T3-Code-$T3CODE-amd64.deb" ;;
+            Windows)
+              get "T3-Code-$T3CODE-x64.exe"
+              powershell -Command "Start-Process -Wait './T3-Code-$T3CODE-x64.exe' /S" ;;
+          esac
+      - name: Install Captains
+        run: |
+          ./install.sh | tee install.log
+          grep -F "T3 Code $T3CODE →" install.log
+          test -f ~/t3code-captains/dist/index.html
+          test -f ~/.t3/userdata/themes/moonlight.json
+      - name: Install again
+        run: ./install.sh

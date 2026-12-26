@@ -34,19 +34,54 @@ find_vp() {
   [ -x "$VP_HOME/bin/vp" ] || die "Vite+ didn't install. The log is in $home/vite-plus.log"
 }
 
+# Prints the version of the T3 Code you have. With both a stable release and a nightly, it is the one
+# that is running, then the stable one. Stable releases install as "T3 Code (Beta)".
 find_version() {
-  local app
-  for app in "/Applications/T3 Code (Nightly).app" "/Applications/T3 Code.app" "$HOME/Applications/T3 Code (Nightly).app" "$HOME/Applications/T3 Code.app"; do
-    [ -d "$app" ] || continue
-    defaults read "$app/Contents/Info" CFBundleShortVersionString
-    return
+  case "$(uname -s)" in
+    Darwin) find_version_mac ;;
+    MINGW* | MSYS* | CYGWIN*) find_version_windows ;;
+    *) find_version_linux ;;
+  esac
+}
+
+find_version_mac() {
+  local root name app first=""
+  for name in "T3 Code (Beta)" "T3 Code" "T3 Code (Nightly)"; do
+    for root in /Applications "$HOME/Applications"; do
+      app="$root/$name.app"
+      [ -d "$app" ] || continue
+      if pgrep -qf "^$(printf %s "$app" | sed 's/[().]/\\&/g')/Contents/MacOS/"; then first="$app"; break 2; fi
+      [ -n "$first" ] || first="$app"
+    done
   done
+  [ -z "$first" ] || defaults read "$first/Contents/Info" CFBundleShortVersionString
+}
+
+# The app's own entry in Windows' list of installed programs. The .exe has no nightly number.
+find_version_windows() {
+  # shellcheck disable=SC2016
+  powershell.exe -NoProfile -NonInteractive -Command '
+    $running = @(Get-Process "T3 Code*" -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName })
+    Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
+      Where-Object { $_.DisplayName -like "T3 Code*" -and $_.DisplayVersion } |
+      Sort-Object { $name = $_.DisplayName; -not ($running | Where-Object { $name.StartsWith($_) }) }, { $_.DisplayName -like "*Nightly*" } |
+      Select-Object -First 1 -ExpandProperty DisplayVersion' </dev/null 2>/dev/null | tr -d '\r'
+}
+
+# The .deb. An AppImage does not say its version, so that one has to be passed by hand.
+find_version_linux() {
+  command -v dpkg-query >/dev/null || return 0
+  local package
+  package="$(dpkg-query -S '*/t3code' 2>/dev/null | grep -m 1 '/opt/T3 Code' | cut -d: -f1)" || true
+  # A .deb writes 0.1.18-nightly.1 as 0.1.18~nightly.1, so that it sorts before 0.1.18.
+  [ -z "$package" ] || dpkg-query -W -f '${Version}' "$package" | tr '~' '-'
 }
 
 copy() {
   if command -v pbcopy >/dev/null; then printf %s "$1" | pbcopy
   elif [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-copy >/dev/null; then printf %s "$1" | wl-copy
   elif [ -n "${DISPLAY:-}" ] && command -v xclip >/dev/null; then printf %s "$1" | xclip -selection clipboard
+  elif command -v clip.exe >/dev/null; then printf %s "$1" | clip.exe
   else return 1; fi 2>/dev/null
 }
 
@@ -92,7 +127,7 @@ main() {
   fi
 
   local version="${1:-}"
-  [ -n "$version" ] || version="$(find_version)"
+  [ -n "$version" ] || version="$(find_version)" || true
   [ -n "$version" ] || die "Couldn't find T3 Code. Copy the version from About T3 Code and add it to the end:
   bash $here/install.sh <version>"
   version="${version#v}"
@@ -105,7 +140,7 @@ main() {
       die "$dir already exists and has something in it that this script didn't make. Move it, or set CAPTAINS_DIR."
     get_source "$version" || die "T3 Code has no release tag v$version."
   else
-    git -c advice.detachedHead=false clone --quiet --depth 1 --branch "v$version" "$upstream" "$dir" || die "T3 Code has no release tag v$version."
+    git -c advice.detachedHead=false clone --quiet --depth 1 -c core.autocrlf=false -c core.longpaths=true --branch "v$version" "$upstream" "$dir" || die "T3 Code has no release tag v$version."
     git -C "$dir" config captains.made yes
   fi
 
@@ -120,11 +155,15 @@ main() {
     say "Captains isn't updated for $version yet, so this builds the interface from $older.
 Run this again in a day or two to catch up."
     get_source "$older" || die "Couldn't download T3 Code $older."
+    version="$older"
     patch="$(find_patch "$patches" "$older")"
     [ -n "$patch" ] || die "Captains doesn't fit T3 Code $older. Please open an issue: https://github.com/SoulSniper-V2/captains/issues"
   fi
   git apply "$patch"
   cp -R "$here/src/captains" apps/web/src/components/
+  # Before 0.1.18, T3 Code had one entry for all its contracts.
+  grep -q '"./ipc"' packages/contracts/package.json ||
+    echo 'export * from "@t3tools/contracts";' > apps/web/src/components/captains/contracts.ts
   grep -qx '/dist' .git/info/exclude 2>/dev/null || { mkdir -p .git/info; echo '/dist' >> .git/info/exclude; }
   git add -A apps/web/src
   git -c user.name=captains -c user.email=captains@localhost -c commit.gpgsign=false commit --quiet --no-verify -m "$mark"
@@ -134,7 +173,8 @@ Run this again in a day or two to catch up."
   # Only what the interface needs, not the server or the mobile apps.
   vp i --frozen-lockfile --filter '@t3tools/web...' </dev/null
   say "Building"
-  (cd apps/web && T3CODE_WEB_SOURCEMAP=0 vp build --outDir "$dir/dist" --emptyOutDir </dev/null)
+  # A release's own package.json can still have the version before it.
+  (cd apps/web && APP_VERSION="$version" T3CODE_WEB_SOURCEMAP=0 vp build --outDir "$dir/dist" --emptyOutDir </dev/null)
   [ -f "$dir/dist/index.html" ] || die "The build finished without an index.html. Please open an issue: https://github.com/SoulSniper-V2/captains/issues"
 
   # The dithered planet. Never overwrites a Moonlight you already have.
@@ -147,13 +187,15 @@ Run this again in a day or two to catch up."
     say "Added the Moonlight theme."
   fi
 
-  local copied=""
-  copy "$dir/dist" && copied=" (it's on your clipboard)"
+  local copied="" dist="$dir/dist"
+  # T3 Code on Windows wants C:\Users\you, not /c/Users/you.
+  command -v cygpath >/dev/null && dist="$(cygpath -w "$dist")"
+  copy "$dist" && copied=" (it's on your clipboard)"
   say "Done. In T3 Code:
 
   1. Open View → Use Custom Frontend…
   2. Paste this path$copied:
-     $dir/dist
+     $dist
   3. Choose Trust and Use.
 
 For the dithered planet, pick Moonlight in Settings → Appearance.
