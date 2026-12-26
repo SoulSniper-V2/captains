@@ -1,0 +1,4 @@
+# The installer and its patches break with Windows line endings.
+* text=auto eol=lf
+*.png binary
+*.webp binary
