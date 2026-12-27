@@ -10,6 +10,7 @@ import {
   readChat,
   readDraft,
   REPO,
+  settlesDraft,
   splitAgentNote,
   withAgentNote,
 } from "./cards";
@@ -348,6 +349,8 @@ describe("cards in the chat", () => {
     for (const after of [draft, null]) {
       const { note } = splitAgentNote(draftAnswer(draft, after));
       expect(note).toContain("gmail");
+      expect(settlesDraft(draftAnswer(draft, after), draft)).toBe(true);
+      expect(settlesDraft(draftAnswer(draft, after), { ...draft, text: "Another one" })).toBe(false);
       expect(note).toContain("````\nto: sam@example.com\n\nUse this:");
     }
   });

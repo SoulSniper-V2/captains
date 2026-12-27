@@ -15,7 +15,7 @@ import { appName } from "./apps";
 import { AppLogo, AppsDialog } from "./AppsDialog";
 import { cancelConnect, connectApp, connectedApps, refreshApps, useApps } from "./appsStore";
 import { type Captain, connectedNote, isCaptainAt } from "./captains.logic";
-import { type ChatCard, type Draft, draftAnswer } from "./cards";
+import { type ChatCard, type Draft, draftAnswer, settlesDraft } from "./cards";
 import { aboutApp, loadMachine, type NewMachine } from "./cloud";
 import { EnvironmentId, type ScopedThreadRef } from "./contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -51,13 +51,13 @@ function useCardCaptain(threadRef: ScopedThreadRef): Captain | null {
   );
 }
 
-/** Whether the user wrote something after this message, so its question is probably settled. */
-function useIsOver({ threadRef, messageId }: CardProps): boolean {
+/** Whether the user answered a draft in some other way, here or on another device. */
+function useIsOver({ threadRef, messageId }: CardProps, draft: Draft): boolean {
   const items = useThreadVisibleTurnItems(threadRef);
   const at = items.findIndex(
     ({ item }) => item.type === "assistant_message" && item.messageId === messageId,
   );
-  return at >= 0 && items.slice(at + 1).some(({ item }) => item.type === "user_message");
+  return at >= 0 && items.slice(at + 1).some(({ item }) => item.type === "user_message" && settlesDraft(item.text, draft));
 }
 
 function Card(props: {
@@ -209,7 +209,7 @@ function DraftCard(props: CardProps & { readonly draft: Draft }) {
   const [answer, setAnswer] = useAnswer(props.id);
   const [edited, setEdited] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
-  const isOver = useIsOver(props);
+  const isOver = useIsOver(props, draft);
   const { carryOn } = useCaptainActions();
   const shown = edited ?? draft;
   const name = draft.app === null ? null : appName(draft.app);

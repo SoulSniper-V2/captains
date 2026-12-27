@@ -155,6 +155,15 @@ function quoteDraft({ fields, text }: Draft): string {
 }
 
 /**
+ * Whether a later message of the user settles a draft. What the user writes does, because it may be
+ * the answer. What the sidebar sends for them only does when it is about this draft.
+ */
+export function settlesDraft(message: string, draft: Draft): boolean {
+  const { note } = splitAgentNote(message);
+  return note === null || note.includes(quoteDraft(draft));
+}
+
+/**
  * What the captain hears when the user answers a draft. A message can hold several, so each answer
  * says which one it is about. Without `after`, the user dropped it.
  */
