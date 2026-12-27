@@ -27,6 +27,10 @@ You don't fork the app. T3 Code has a menu item, **View → Use Custom Frontend�
 - **A calendar.** See every routine in the week ahead. Start from a ready-made one, such as a morning brief, or let a webhook wake a captain.
 - **A Customize panel.** Big tiles, small tiles, tiny faces or a list. Full, compact or one-line threads. Turn off what you don't want.
 
+| | |
+| --- | --- |
+| ![An egg in the sidebar, next to four captains](media/hatch.webp) | ![A captain's email draft in the chat, with Send, Edit and Drop](media/draft.webp) |
+
 <img src="media/aura.gif" width="256" alt="Five captains in the sidebar. The ones that are working have a flickering pixel aura in their own color">
 
 | | |
@@ -83,6 +87,8 @@ The app updates itself. This frontend stays at the version you built, so run the
 To remove everything, choose **View → Restore Bundled Frontend**, then delete `~/t3code-captains`, `~/.captains`, `~/.agents/skills/captains` and `~/.claude/skills/captains`. Your captains' own notes and faces are in `~/.t3-captains`.
 
 ## One captain, every machine
+
+![Five captains hop from a computer that went off to one in the cloud](media/machines.webp)
 
 Right-click a captain and choose **Lives on**. Tick any machine you have in T3 Code, or **A new cloud machine…**, and it moves in. The small lights on its tile show where it's awake.
 
