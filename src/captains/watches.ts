@@ -79,6 +79,17 @@ export const WATCH_TYPES: ReadonlyArray<WatchType> = [
 
 export const watchType = (kind: WatchKind) => WATCH_TYPES.find((type) => type.kind === kind)!;
 
+/** Whether a machine can check for news before it wakes a captain. Windows has no `sh`. */
+export const canWatchOn = (
+  machine:
+    | {
+        readonly platform: { readonly os: string };
+        readonly capabilities: { readonly scheduledTaskGateScripts?: boolean | undefined };
+      }
+    | undefined,
+): boolean =>
+  machine?.capabilities.scheduledTaskGateScripts === true && machine.platform.os !== "windows";
+
 export function isWatchValid({ kind, value }: Watch): boolean {
   const text = value.trim();
   if (kind === "page") return /^https?:\/\/[^\s]+$/iu.test(text);

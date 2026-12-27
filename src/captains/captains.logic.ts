@@ -116,6 +116,29 @@ export function captainGroup(
 
 const leadsOwnGroup = (thread: Thread) => thread.group?.id === captainGroupId(thread.id);
 
+/**
+ * Threads a captain's work reached: its group, and what those launched, also subagents and
+ * archived threads. T3 Code gave each a copy of the captain's tools.
+ */
+export function crewOf<T extends Pick<Thread, "environmentId" | "id" | "group" | "lineage">>(
+  captain: Pick<Thread, "environmentId" | "id">,
+  threads: ReadonlyArray<T>,
+): T[] {
+  const nearby = threads.filter(
+    (thread) => thread.environmentId === captain.environmentId && thread.id !== captain.id,
+  );
+  const groupId = captainGroupId(captain.id);
+  const reached = new Set<ThreadId>([captain.id]);
+  for (const thread of nearby) if (thread.group?.id === groupId) reached.add(thread.id);
+  let before = 0;
+  while (before !== reached.size) {
+    before = reached.size;
+    for (const { id, lineage } of nearby)
+      if (lineage.parentThreadId !== null && reached.has(lineage.parentThreadId)) reached.add(id);
+  }
+  return nearby.filter((thread) => reached.has(thread.id));
+}
+
 export const lookOf = (group: ThreadGroup): CaptainLook =>
   group.icon?.kind === "lucide"
     ? { name: group.icon.name, color: group.icon.color }

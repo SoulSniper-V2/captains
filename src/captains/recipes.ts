@@ -92,10 +92,7 @@ export const RECIPES: ReadonlyArray<Recipe> = [
 ];
 
 /** The routine for a machine. One that can't check for news gets fewer runs instead. */
-export const recipeDraft = (
-  { draft }: { readonly draft: RoutineDraft },
-  canWatch: boolean,
-): RoutineDraft =>
+export const draftFor = (draft: RoutineDraft, canWatch: boolean): RoutineDraft =>
   canWatch || draft.watch === null
     ? draft
     : { ...draft, watch: null, ...(draft.cadence === "minutes" ? { cadence: "hourly" } : {}) };

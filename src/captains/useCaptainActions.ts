@@ -42,14 +42,16 @@ import {
   captainGroup,
   type CaptainLook,
   type CaptainTraits,
+  crewOf,
   projectNote,
   type Section,
   sectionKeyOf,
   threadKeyOf,
 } from "./captains.logic";
 import { showMove } from "./pendingMoves";
+import { draftFor } from "./recipes";
 import { type Routine, type RoutineDraft, routinePrompt, routineSchedule } from "./routines";
-import { readWatch, watchScript } from "./watches";
+import { canWatchOn, readWatch, watchScript } from "./watches";
 
 type Thread = EnvironmentThreadShell;
 type NamedTraits = CaptainTraits & { readonly name: string };
@@ -71,6 +73,23 @@ const QUIET = { reportFailure: false } as const;
 
 const settingsOf = (environmentId: EnvironmentId): ServerSettings | undefined =>
   appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
+
+const usesAppsNow = (thread: Thread) => readSwitches(thread)?.mcpServers?.[APPS_SERVER] === true;
+
+/** Takes access from the threads that got it from a captain. */
+const revokeCrew = (captain: Pick<Thread, "environmentId" | "id">) => {
+  for (const thread of crewOf(captain, readThreadShells()))
+    if (usesAppsNow(thread)) wantAccess(threadKeyOf(thread), { on: false, tell: false });
+};
+
+/** Gives a captain the user's apps or takes them back, once nothing is running in the way. */
+const chooseAccess = (thread: Thread, on: boolean) => {
+  wantAccess(threadKeyOf(thread), { on, tell: true });
+  if (!on) return revokeCrew(thread);
+  // Changed their mind, so what its threads have can stay.
+  for (const key of crewOf(thread, readThreadShells()).map(threadKeyOf))
+    if (useApps.getState().wanted[key]) wantAccess(key, null);
+};
 
 const membersOf = (groupId: string) =>
   readThreadShells().filter((thread) => thread.group?.id === groupId);
@@ -164,9 +183,11 @@ export function useCaptainActions() {
       Thread,
       "environmentId" | "id" | "projectId" | "title" | "modelSelection" | "runtimeMode"
     >,
-    draft: RoutineDraft,
+    chosen: RoutineDraft,
     current: ScheduledTask | null = null,
   ) => {
+    const machine = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId);
+    const draft = draftFor(chosen, canWatchOn(machine?.environment));
     const { watch } = draft;
     const before = readWatch(current?.gateScript);
     // The same watch keeps its place. A changed one starts over.
@@ -187,11 +208,12 @@ export function useCaptainActions() {
           projectId: thread.projectId,
           threadId: thread.id,
           threadMode: "continue",
-          sendMode: "queue",
-          workspaceStrategy: { type: "root" },
-          modelSelection: thread.modelSelection,
-          runtimeMode: thread.runtimeMode,
-          interactionMode: "default",
+          // T3 Code's own page can set these, and this form doesn't show them.
+          sendMode: current?.sendMode ?? "queue",
+          workspaceStrategy: current?.workspaceStrategy ?? { type: "root" },
+          modelSelection: current?.modelSelection ?? thread.modelSelection,
+          runtimeMode: current?.runtimeMode ?? thread.runtimeMode,
+          interactionMode: current?.interactionMode ?? "default",
           // Older servers don't know the field, so it is only there when it says something.
           ...(watch !== null && draft.cadence !== "webhook"
             ? { gateScript: watchScript(watch, watchId) }
@@ -446,6 +468,8 @@ export function useCaptainActions() {
       if (/current work/iu.test(reason)) return null;
       return landed(`Could not change what ${thread.title} can use`, switched);
     }
+    // Again, for threads it launched while this waited for it.
+    if (!on) revokeCrew(thread);
     if (!on || !tell) return true;
     return landed(
       `${thread.title} can use your apps, but could not be told`,
@@ -487,8 +511,7 @@ export function useCaptainActions() {
         ) && done;
     // Otherwise a key added later would give these threads access again.
     for (const thread of readThreadShells())
-      if (readSwitches(thread)?.mcpServers?.[APPS_SERVER] === true)
-        wantAccess(threadKeyOf(thread), { on: false, tell: false });
+      if (usesAppsNow(thread)) wantAccess(threadKeyOf(thread), { on: false, tell: false });
     return done;
   };
 
@@ -583,6 +606,7 @@ export function useCaptainActions() {
     editSection,
     dissolveSection,
     retire,
+    chooseAccess,
     setApps,
     renewAppsKey,
     removeApps,

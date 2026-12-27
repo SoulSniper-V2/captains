@@ -35,7 +35,6 @@ import {
   refreshApps,
   tryKey,
   useApps,
-  wantAccess,
 } from "./appsStore";
 import type { Captain } from "./captains.logic";
 import { COMPOSIO_DASHBOARD } from "./composio";
@@ -280,6 +279,7 @@ export function useAppAccess() {
 
 function CaptainAccess({ captains }: { captains: ReadonlyArray<Captain> }) {
   const accessOf = useAppAccess();
+  const { chooseAccess } = useCaptainActions();
   if (captains.length === 0)
     return (
       <p className="text-muted-foreground text-xs">Make a captain, and you can let it use these.</p>
@@ -302,7 +302,7 @@ function CaptainAccess({ captains }: { captains: ReadonlyArray<Captain> }) {
               key={captain.key}
               type="button"
               aria-pressed={on}
-              onClick={() => wantAccess(captain.key, { on: !on, tell: true })}
+              onClick={() => chooseAccess(captain.thread, !on)}
               className="group/access flex max-w-44 cursor-pointer items-center gap-1.5 rounded-lg border py-1 ps-1 pe-2 text-xs opacity-60 outline-none hover:bg-accent hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-emerald-500/40 aria-pressed:bg-emerald-500/10 aria-pressed:opacity-100"
             >
               <PixelAvatar look={captain.look} className="size-5" />

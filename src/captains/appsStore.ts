@@ -118,8 +118,12 @@ export async function refreshApps(): Promise<void> {
   }
 }
 
+/** Access still to be taken away. Access still to be given ends with the key it was for. */
+export const withoutGrants = (wanted: AppsState["wanted"]): AppsState["wanted"] =>
+  Object.fromEntries(Object.entries(wanted).filter(([, access]) => !access.on));
+
 export function forgetKey() {
-  save({ key: null, more: [] });
+  save({ key: null, more: [], wanted: withoutGrants(get().wanted) });
   set({ accounts: {}, status: "idle", error: null, pending: {} });
 }
 

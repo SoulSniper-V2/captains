@@ -51,7 +51,7 @@ import {
 import { PixelAvatar, spriteFor } from "./PixelAvatar";
 import { AppsNeeded } from "./AppsDialog";
 import { useApps } from "./appsStore";
-import { recipeDraft } from "./recipes";
+import { draftFor } from "./recipes";
 import {
   appsForPrompt,
   isRoutineValid,
@@ -152,11 +152,13 @@ export function CaptainDialog(props: {
   const [role, setRole] = useState(captain?.role ?? "");
   const [job, setJob] = useState("");
   const [look, setLook] = useState<CaptainLook>(() => captain?.look ?? randomLook());
-  const [routine, setRoutine] = useState<RoutineDraft | null>(null);
+  const [chosenRoutine, setRoutine] = useState<RoutineDraft | null>(null);
   /** What the user chose about apps. Until then, the job and the routine decide. */
   const [appsChoice, setAppsChoice] = useState<boolean | null>(null);
   const hasKey = useApps((state) => state.key !== null);
   const canWatch = useCanWatch(environment?.environmentId);
+  // Again for each machine, because the one picked later may not be able to watch.
+  const routine = chosenRoutine && draftFor(chosenRoutine, canWatch);
   const labelOf = useScheduleLabel();
   const initialSection = captain ? captain.section : props.section;
   const [place, setPlace] = useState(
@@ -207,7 +209,7 @@ export function CaptainDialog(props: {
     setRole(starter.role);
     setLook(starter.look);
     setJob(starter.job);
-    setRoutine(starter.routine && recipeDraft({ draft: starter.routine }, canWatch));
+    setRoutine(starter.routine);
     setAppsChoice(null);
   };
   const routineApps = routine ? appsForPrompt(routine.prompt) : [];

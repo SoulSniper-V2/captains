@@ -11,7 +11,7 @@ import { cn } from "~/lib/utils";
 import { AppsNeeded } from "./AppsDialog";
 import { RECIPES, type Recipe } from "./recipes";
 import { type Cadence, MIN_MINUTES, type RoutineDraft } from "./routines";
-import { isWatchValid, WATCH_TYPES, type WatchKind, watchType } from "./watches";
+import { canWatchOn, isWatchValid, WATCH_TYPES, type WatchKind, watchType } from "./watches";
 
 const CADENCES: ReadonlyArray<{ readonly value: Cadence; readonly label: string }> = [
   { value: "weekdays", label: "Every weekday" },
@@ -62,14 +62,10 @@ export function RecipePicker(props: {
 export const appsForPrompt = (prompt: string): ReadonlyArray<string> =>
   RECIPES.find((recipe) => recipe.draft.prompt === prompt)?.apps ?? [];
 
-/** Whether the machine can check for news before it wakes a captain. */
 export function useCanWatch(environmentId: EnvironmentId | undefined): boolean {
   const { environments } = useEnvironments();
-  const environment = environments.find((entry) => entry.environmentId === environmentId)
-    ?.serverConfig?.environment;
-  return (
-    environment?.capabilities.scheduledTaskGateScripts === true &&
-    environment.platform.os !== "windows"
+  return canWatchOn(
+    environments.find((entry) => entry.environmentId === environmentId)?.serverConfig?.environment,
   );
 }
 

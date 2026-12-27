@@ -6,12 +6,14 @@ import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { appsServer, canUseApps, isOtherServer, withApps } from "./access";
 import { APPS, appName, appsInCall, findApps, slugOf } from "./apps";
+import { withoutGrants } from "./appsStore";
+import { captainGroup, crewOf } from "./captains.logic";
 import { COMPOSIO_URL, readAccounts, readConnections, readReply } from "./composio";
-import type { ScheduledTask } from "./contracts";
-import { RECIPES, recipeDraft } from "./recipes";
+import { EnvironmentId, type ScheduledTask, ThreadId } from "./contracts";
+import { draftFor, RECIPES } from "./recipes";
 import { DEFAULT_ROUTINE, draftOf, routinePrompt, routineSchedule } from "./routines";
 import { STARTERS } from "./starters";
-import { isWatchValid, readWatch, type Watch, watchScript } from "./watches";
+import { canWatchOn, isWatchValid, readWatch, type Watch, watchScript } from "./watches";
 
 describe("the app list", () => {
   it("finds an app by name first, then by what it does", () => {
@@ -130,6 +132,46 @@ describe("who can use the apps", () => {
   });
 });
 
+describe("taking the apps away", () => {
+  const look = { name: "cat", color: "violet" } as const;
+  const traits = { name: "review", role: "", look, tile: true, section: null };
+  const machine = EnvironmentId.make("studio");
+  const thread = (id: string, parent: string | null = null, group: string | null = null) => ({
+    environmentId: machine,
+    id: ThreadId.make(id),
+    group: group === null ? null : captainGroup(ThreadId.make(group), traits),
+    lineage: {
+      parentThreadId: parent === null ? null : ThreadId.make(parent),
+      relationshipToParent: parent === null ? null : ("subagent" as const),
+      rootThreadId: ThreadId.make(parent ?? id),
+    },
+  });
+
+  it("reaches the threads a captain started, and what those started", () => {
+    const captain = thread("captain", null, "captain");
+    const threads = [
+      thread("deep", "helper"),
+      thread("helper", "worker"),
+      thread("worker", null, "captain"),
+      captain,
+      thread("moved out", "captain"),
+      thread("other", null, "someone else"),
+      { ...thread("elsewhere", null, "captain"), environmentId: EnvironmentId.make("laptop") },
+    ];
+    expect(crewOf(captain, threads).map(({ id }) => id)).toEqual([
+      "deep",
+      "helper",
+      "worker",
+      "moved out",
+    ]);
+  });
+
+  it("drops access that was still to be given when the key goes", () => {
+    const off = { on: false, tell: false };
+    expect(withoutGrants({ a: { on: true, tell: true }, b: off })).toEqual({ b: off });
+  });
+});
+
 describe("saved routines", () => {
   const saved = (draft: typeof DEFAULT_ROUTINE, gateScript?: string) => {
     return {
@@ -154,6 +196,10 @@ describe("saved routines", () => {
 
   it("leaves what the form can't show to T3 Code's own page", () => {
     const task = saved(DEFAULT_ROUTINE);
+    expect(draftOf({ ...task, threadMode: "fresh_session" })).toBeNull();
+    const hook = { type: "webhook", signature: null } as const;
+    expect(draftOf({ ...task, schedule: { ...hook, maxDeliveryAgeMinutes: null } })).not.toBeNull();
+    expect(draftOf({ ...task, schedule: { ...hook, maxDeliveryAgeMinutes: 5 } })).toBeNull();
     expect(draftOf({ ...task, gateScript: "exit 1" })).toBeNull();
     expect(draftOf({ ...task, schedule: { type: "interval", everyMs: 90_000 } })).toBeNull();
     expect(
@@ -166,8 +212,16 @@ describe("saved routines", () => {
 
   it("runs less often on a machine that can't check for news", () => {
     const pulls = RECIPES.find((recipe) => recipe.draft.watch?.kind === "pulls")!;
-    expect(recipeDraft(pulls, false)).toMatchObject({ cadence: "hourly", watch: null });
-    expect(recipeDraft(pulls, true)).toBe(pulls.draft);
+    expect(draftFor(pulls.draft, false)).toMatchObject({ cadence: "hourly", watch: null });
+    expect(draftFor(pulls.draft, true)).toBe(pulls.draft);
+    const machine = (os: string, scheduledTaskGateScripts?: boolean) => ({
+      platform: { os },
+      capabilities: { scheduledTaskGateScripts },
+    });
+    expect(canWatchOn(machine("darwin", true))).toBe(true);
+    expect(canWatchOn(machine("windows", true))).toBe(false);
+    expect(canWatchOn(machine("linux"))).toBe(false);
+    expect(canWatchOn(undefined)).toBe(false);
   });
 });
 

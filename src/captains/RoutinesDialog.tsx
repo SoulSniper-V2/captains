@@ -19,11 +19,11 @@ import {
 } from "../ui/dialog";
 import { cn } from "~/lib/utils";
 import { useAppAccess } from "./AppsDialog";
-import { useApps, wantAccess } from "./appsStore";
+import { useApps } from "./appsStore";
 import type { Captain } from "./captains.logic";
 import type { ScheduledTask } from "./contracts";
 import { PixelAvatar } from "./PixelAvatar";
-import { recipeDraft } from "./recipes";
+import { draftFor } from "./recipes";
 import {
   appsForPrompt,
   isRoutineValid,
@@ -111,7 +111,8 @@ export function RoutinesDialog(props: { readonly captain: Captain; readonly onCl
   const { captain } = props;
   const { thread, look } = captain;
   const routines = routinesOf(useRoutines([thread.environmentId]), thread);
-  const { saveRoutine, runRoutine, toggleRoutine, deleteRoutine } = useCaptainActions();
+  const { chooseAccess, saveRoutine, runRoutine, toggleRoutine, deleteRoutine } =
+    useCaptainActions();
   const [draft, setDraft] = useState<RoutineDraft>(DEFAULT_ROUTINE);
   const [editingId, setEditingId] = useState<ScheduledTask["id"] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -138,7 +139,7 @@ export function RoutinesDialog(props: { readonly captain: Captain; readonly onCl
   const submit = async () => {
     if (busy || !isRoutineValid(draft)) return;
     if (!(await act(saveRoutine(thread, draft, editing)))) return;
-    if (needsAccess) wantAccess(captain.key, { on: true, tell: true });
+    if (needsAccess) chooseAccess(thread, true);
     startOver();
   };
   const control = (label: string, icon: ReactNode, go: () => void) => (
@@ -252,7 +253,7 @@ export function RoutinesDialog(props: { readonly captain: Captain; readonly onCl
               <RecipePicker
                 value={draft}
                 inProject={inProject}
-                onPick={(recipe) => setDraft(recipeDraft(recipe, canWatch))}
+                onPick={(recipe) => setDraft(draftFor(recipe.draft, canWatch))}
               />
             )}
             <RoutineFields

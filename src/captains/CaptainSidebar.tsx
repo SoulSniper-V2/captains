@@ -1056,7 +1056,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
         <RoutinesDialog captain={request.captain} onClose={close} />
       ) : null}
       {request?.kind === "apps" ? <AppsDialog captains={captains} onClose={close} /> : null}
-      <AppGrants threads={props.threads} presenceOf={presenceOf} />
+      <AppGrants threads={props.threads} />
       {request?.kind === "section" ? (
         <SectionDialog
           current={

@@ -76,8 +76,11 @@ export function routineSchedule(
 
 const cadenceOf = (schedule: ScheduledTaskSchedule): Partial<RoutineDraft> | null => {
   if (schedule.type === "webhook")
-    // The form has no place for a signature or filters, and saving would drop them.
-    return schedule.signature === null && !schedule.filters?.length && !schedule.dedupe
+    // The form has no place for a signature, filters or an age limit, and saving would drop them.
+    return schedule.signature === null &&
+      !schedule.filters?.length &&
+      !schedule.dedupe &&
+      schedule.maxDeliveryAgeMinutes == null
       ? { cadence: "webhook" }
       : null;
   if (schedule.type === "interval") {
@@ -100,6 +103,8 @@ export function draftOf(task: ScheduledTask): RoutineDraft | null {
   const cadence = cadenceOf(task.schedule);
   const saved = readWatch(task.gateScript);
   if (cadence === null || (task.gateScript !== undefined && saved === null)) return null;
+  // The form says that routines remember, and this one starts fresh each time.
+  if (scheduledTaskThreadMode(task) === "fresh_session") return null;
   return {
     ...DEFAULT_ROUTINE,
     ...cadence,
