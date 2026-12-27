@@ -415,6 +415,8 @@ const TOOL_WORDS: Readonly<Record<string, string>> = {
   t3_thread_wait: "Waiting for a thread",
   COMPOSIO_SEARCH_TOOLS: "Looking through your apps",
   COMPOSIO_GET_TOOL_SCHEMAS: "Looking through your apps",
+  // Only until the call says which app it is for.
+  COMPOSIO_MULTI_EXECUTE_TOOL: "Using your apps",
 };
 
 const fileNameOf = (path: string) => path.split(/[\\/]/u).findLast((part) => part !== "") ?? path;

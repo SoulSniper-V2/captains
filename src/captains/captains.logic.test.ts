@@ -181,6 +181,9 @@ describe("captains", () => {
     expect(doing({ type: "dynamic_tool", toolName: "mcp__linear__list_issues" })).toBe(
       "Using list issues",
     );
+    expect(
+      doing({ type: "dynamic_tool", toolName: "mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL" }),
+    ).toBe("Using your apps");
     expect(doing({ type: "assistant_message", text: "Done" })).toBeNull();
   });
 
