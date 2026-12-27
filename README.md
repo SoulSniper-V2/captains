@@ -10,13 +10,16 @@ You don't fork the app. T3 Code has a menu item, **View → Use Custom Frontend�
 
 ## What you get
 
-- **Captains.** Give an agent one job and pin it as a tile. The threads it starts stay under it.
+- **Captains that hatch.** Say what you want taken care of in one sentence. An egg cracks, and out comes a captain with its own name, its own drawn face and its own schedule. The threads it starts stay under it.
+- **They live on every machine.** One captain on your laptop, your server and a [cloud machine](#one-captain-every-machine). If the one it's on goes down, it opens on the next one with the same conversation.
+- **Buttons in the chat.** A captain that needs Gmail shows a Connect button right there. An email it wrote shows up as a draft that you send, edit or drop.
+- **A memory you can open.** Correct a captain and it tells you what it learned. Click that to read its notes and change them.
 - **A chief of staff.** Captains can give each other work and send back the result. Ask the chief for something, and it goes to whichever captain owns that job.
 - **Your apps.** Connect Gmail, Google Calendar, Slack, Notion, GitHub, Linear and [a lot more](#connect-your-apps), then pick which captains can use them.
 - **Routines that only wake for news.** Every few minutes, your machine looks for a new pull request, a failed build or a changed web page. The captain sleeps until there is one, so checking uses no tokens.
 - **Ready-made captains.** Start from a chief of staff, inbox keeper, day planner, bug fixer, reviewer or changelog writer, and change what you like.
 - **Drag to hand off.** Drop any thread on a captain and it joins that captain's crew.
-- **24 pixel faces.** They blink, doze off and wave when they need you.
+- **Pixel faces.** They blink, doze off and wave when they need you. Pick one of 24, or let the captain draw itself.
 - **Aura.** A captain at work gets one in its own color. The more threads it has running, the bigger it gets.
 - **Ask from anywhere.** Press ⌥⌘K (Ctrl+Alt+K on Windows and Linux) and send a captain a message without leaving your thread. Type `@` and a name to switch, and point it at the thread you're in if you want.
 - **Hover for the news.** What a captain is doing right now, the last thing it said, and what its crew is up to.
@@ -59,7 +62,7 @@ Then, in T3 Code:
 3. Choose **Trust and Use**.
 4. For the dithered planet, pick **Moonlight** in **Settings → Appearance**.
 
-It downloads the source of the T3 Code version you have, adds Captains and builds it into `~/t3code-captains`. If you don't have [Vite+](https://viteplus.dev/guide/), the tool T3 Code builds with, it keeps a private copy in `~/.captains` and leaves your shell alone. It also adds the Moonlight theme, unless you already have it.
+It downloads the source of the T3 Code version you have, adds Captains and builds it into `~/t3code-captains`. If you don't have [Vite+](https://viteplus.dev/guide/), the tool T3 Code builds with, it keeps a private copy in `~/.captains` and leaves your shell alone. It also adds the Moonlight theme, unless you already have it, and a skill that teaches your agents how Captains works.
 
 **Read the code before you trust it.** A custom frontend runs with your desktop app's permissions: it can read your conversations and run commands. That goes for this one too. Everything Captains adds is in [`src`](src).
 
@@ -77,11 +80,28 @@ It finds your version by itself, except for the Linux AppImage. For that one, or
 
 The app updates itself. This frontend stays at the version you built, so run the installer again to catch up.
 
-To remove everything, choose **View → Restore Bundled Frontend**, then delete `~/t3code-captains` and `~/.captains`.
+To remove everything, choose **View → Restore Bundled Frontend**, then delete `~/t3code-captains`, `~/.captains`, `~/.agents/skills/captains` and `~/.claude/skills/captains`. Your captains' own notes and faces are in `~/.t3-captains`.
+
+## One captain, every machine
+
+Right-click a captain and choose **Lives on**. Tick any machine you have in T3 Code, or **A new cloud machine…**, and it moves in. The small lights on its tile show where it's awake.
+
+You talk to it on one machine at a time. When that one goes away, the next takes over after about 6 seconds: same name, same notes, and the chat goes on where you were.
+
+- **What moves with it:** its notes, the last messages, its routines and which apps it can use. The sidebar copies those while T3 Code is open.
+- **What doesn't:** other files. A captain is told to push or send whatever has to survive.
+- **Routines** run on one machine. The others check whether it's up and only then stand in. For that, one machine has to reach the other over https or Tailscale. If two machines lose sight of each other while both are running, a routine can run twice.
+- Moving in costs one short message on the new machine. After that, a sleeping captain uses no tokens.
+
+### In the cloud
+
+Ask a captain to get itself a cloud machine. It uses [Instabox](https://instabox.sh): it tells you the price, waits for your yes, makes a machine with your version of T3 Code in about half a minute, and gives you a button to press. The smallest one is about $12 a month if it never sleeps, on top of a paid Instabox plan. You sign in to Claude or Codex there once, in the same card.
+
+The steps are in a [skill](skills/captains/SKILL.md) that the installer adds to `~/.agents/skills` and `~/.claude/skills`, so any agent on your machine can do this, not only captains.
 
 ## Connect your apps
 
-Open **Apps** in the sidebar. The first time, it asks for a key from [Composio](https://dashboard.composio.dev), the service that handles the sign-ins. It has a free plan. After that, press Connect, sign in, and pick the captains that can use your apps.
+Press Connect when a captain asks for an app, or open **Apps** in the sidebar. The first time, it asks for a key from [Composio](https://dashboard.composio.dev), the service that handles the sign-ins. It has a free plan. After that, press Connect, sign in, and pick the captains that can use your apps.
 
 - **Only the captains you pick get access**, and the threads they start. T3 Code's other threads don't.
 - **Captains are told to ask first.** They can read and draft, and should show you anything before they send, post, delete or pay. That is an instruction, not a lock, so give access to captains you'd trust with it.
