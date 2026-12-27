@@ -317,7 +317,7 @@ function DraftCard(props: CardProps & { readonly draft: Draft }) {
               variant="ghost"
               disabled={busy}
               className="ms-auto text-muted-foreground"
-              onClick={() => void reply("No, don't send that one.", "dropped")}
+              onClick={() => void reply(draftAnswer(draft, null), "dropped")}
             >
               Drop
             </Button>

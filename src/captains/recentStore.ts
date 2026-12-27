@@ -10,6 +10,11 @@ export const useRecent = create<{ readonly recent: Readonly<Record<string, Recen
   recent: {},
 }));
 
+/** Counts the user's own changes to notes, by captain, so that its other machines get them too. */
+export const useNotesEdits = create<Readonly<Record<string, number>>>(() => ({}));
+export const notesEdited = (id: string) =>
+  useNotesEdits.setState((edits) => ({ [id]: (edits[id] ?? 0) + 1 }));
+
 export async function loadRecent(thread: EnvironmentThreadShell): Promise<void> {
   const folder = folderOf(thread);
   const text = folder && (await readText(thread.environmentId, folder.cwd, folder.prefix + RECENT_FILE));

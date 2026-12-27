@@ -64,7 +64,7 @@ import {
   threadKeyOf,
 } from "./captains.logic";
 import { captainDefaultModel } from "./defaultModel";
-import { ownGate } from "./everywhere";
+import { ownGate, standsBy } from "./everywhere";
 import { EGG_FACE } from "./faceFile";
 import { folderOf, readNotes, writeText } from "./files";
 import { linkMachines } from "./links";
@@ -112,13 +112,24 @@ const revokeCrew = (captain: Pick<Thread, "environmentId" | "id">) => {
     if (usesAppsNow(thread)) wantAccess(threadKeyOf(thread), { on: false, tell: false });
 };
 
+/** The same captain on its other machines: threads with the same id. */
+const elsewhere = (thread: Pick<Thread, "environmentId" | "id">) =>
+  readThreadShells().filter(
+    ({ id, environmentId, archivedAt }) =>
+      id === thread.id && environmentId !== thread.environmentId && archivedAt === null,
+  );
+
 /** Gives a captain the user's apps or takes them back, once nothing is running in the way. */
 const chooseAccess = (thread: Thread, on: boolean) => {
-  wantAccess(threadKeyOf(thread), { on, tell: true });
-  if (!on) return revokeCrew(thread);
-  // Changed their mind, so what its threads have can stay.
-  for (const key of crewOf(thread, readThreadShells()).map(threadKeyOf))
-    if (useApps.getState().wanted[key]) wantAccess(key, null);
+  // The others only get the tools. Telling them too would start a run on every machine.
+  for (const body of [thread, ...elsewhere(thread)]) {
+    wantAccess(threadKeyOf(body), { on, tell: body === thread });
+    if (!on) revokeCrew(body);
+    // Changed their mind, so what its threads have can stay.
+    else
+      for (const key of crewOf(body, readThreadShells()).map(threadKeyOf))
+        if (useApps.getState().wanted[key]) wantAccess(key, null);
+  }
 };
 
 /** A captain's crew has the same group on all of its machines. */
@@ -474,9 +485,13 @@ export function useCaptainActions() {
     { access = true }: { readonly access?: boolean } = {},
   ): Promise<boolean> => {
     const settings = settingsOf(thread.environmentId);
+    const hasKey = access && useApps.getState().key !== null;
+    if (hasKey)
+      for (const body of elsewhere(thread))
+        if (!canUseApps(readSwitches(body), settingsOf(body.environmentId)))
+          wantAccess(threadKeyOf(body), { on: true, tell: false });
     if (
-      access &&
-      useApps.getState().key !== null &&
+      hasKey &&
       !canUseApps(readSwitches(thread), settings) &&
       !isOtherServer(settings)
     ) {
@@ -509,6 +524,8 @@ export function useCaptainActions() {
     const { environmentId } = thread;
     const { key } = useApps.getState();
     const settings = settingsOf(environmentId);
+    // One of the captain's other machines, which gets the change when it is back.
+    if (!tell && !isConnected(environmentId)) return null;
     if (on) {
       const problem =
         key === null
@@ -633,7 +650,7 @@ export function useCaptainActions() {
   const retire = async (captain: Captain) => {
     const { thread } = captain;
     // Elsewhere, it would still be a captain.
-    for (const body of captain.bodies) if (body !== thread) await moveOut(captain, body);
+    await putAway(captain);
     const members = membersOf(thread.group!.id, thread.environmentId);
     const group =
       members.length > 1 ? { ...thread.group!, id: randomUUID(), name: thread.title } : null;
@@ -739,11 +756,14 @@ export function useCaptainActions() {
     return true;
   };
 
-  /** Lets a captain live on more machines. Its notes and routines follow by themselves. */
+  /**
+   * Lets a captain live on more machines, and returns all of those it lives on then. Its notes and
+   * routines follow by themselves.
+   */
   const spread = async (
     captain: Captain,
     environmentIds: ReadonlyArray<EnvironmentId>,
-  ): Promise<boolean> => {
+  ): Promise<ReadonlyArray<EnvironmentId>> => {
     const { thread } = captain;
     const isAlone = captain.bodies.length === 1;
     const arrived: EnvironmentId[] = [];
@@ -753,8 +773,10 @@ export function useCaptainActions() {
         (await arrive(captain, environmentId))
       )
         arrived.push(environmentId);
+    const homes = [...captain.bodies.map((body) => body.environmentId), ...arrived];
     // The first time, it also has to know that it can wake up elsewhere.
-    if (!isAlone || arrived.length === 0) return arrived.length > 0;
+    if (!isAlone || arrived.length === 0) return homes;
+    saw(thread.id, thread.environmentId, { isAlone: false });
     const folder = folderOf(thread);
     const isOwn = folder?.isOwn !== false;
     const notes = isOwn ? null : await readNotes(thread);
@@ -765,16 +787,48 @@ export function useCaptainActions() {
         folder.prefix + NOTES_FILE,
         notes.text,
       );
-    return landed(
+    landed(
       `${thread.title} moved in, but could not be told`,
       await say(
         thread,
         movedInNote({
-          machines: [thread.environmentId, ...arrived].map(labelOf),
+          machines: homes.map(labelOf),
           folder: folder && !isOwn ? `${folder.cwd}/${folder.prefix.replace(/\/$/u, "")}` : null,
         }),
       ),
     );
+    return homes;
+  };
+
+  /**
+   * Lets the last machine of a captain run its routines without looking for the others first. Until
+   * that worked, it is written down, for when that machine is back.
+   */
+  const standAlone = async (body: Thread): Promise<void> => {
+    const { environmentId, id } = body;
+    saw(id, environmentId, { isAlone: true });
+    if (!isConnected(environmentId)) return;
+    const tasks = await tasksOf(body);
+    if (tasks === null) return;
+    for (const task of tasks)
+      if (standsBy(task) && !(await copyRoutine(body, task, ownGate(task.gateScript), false)))
+        return;
+    saw(id, environmentId, { isAlone: false });
+  };
+
+  /** A captain's routines on one machine. Null when it doesn't answer. */
+  const tasksOf = async ({
+    environmentId,
+    id,
+  }: Thread): Promise<ReadonlyArray<ScheduledTask> | null> => {
+    const listed = await executeAtomQuery(
+      appAtomRegistry,
+      serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
+      { label: "List a captain's routines", reportFailure: false, reportDefect: false },
+    );
+    return listed._tag === "Failure"
+      ? null
+      : listed.value.tasks.filter((task) => task.threadId === id);
   };
 
   /** Takes a captain off one of its machines. Its chat there stays in the archive. */
@@ -785,21 +839,19 @@ export function useCaptainActions() {
     // First, so that its routines there no longer count as this captain's.
     if (!landed(failed, await archive({ environmentId, input: { threadId: id } }))) return false;
     forgetSeen(id, environmentId);
-    const listed = await executeAtomQuery(
-      appAtomRegistry,
-      serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
-      { label: "List a captain's routines", reportFailure: false, reportDefect: false },
-    );
-    if (listed._tag === "Failure") return true;
-    for (const task of listed.value.tasks)
-      if (task.threadId === id)
-        landed(failed, await deleteTask({ environmentId, input: { id: task.id } }));
+    for (const task of (await tasksOf(body)) ?? [])
+      landed(failed, await deleteTask({ environmentId, input: { id: task.id } }));
+    const left = captain.bodies.filter((entry) => entry !== body);
+    if (left.length === 1) await standAlone(left[0]!);
     return true;
   };
 
-  /** Puts away all of a captain. */
+  /** Takes a captain off all of its machines but the one where it is awake. */
   const putAway = async (captain: Captain): Promise<void> => {
-    for (const body of captain.bodies) if (body !== captain.thread) await moveOut(captain, body);
+    let { bodies } = captain;
+    for (const body of captain.bodies)
+      if (body !== captain.thread && (await moveOut({ ...captain, bodies }, body)))
+        bodies = bodies.filter((entry) => entry !== body);
   };
 
   /** Brings a captain on another machine in line with the one that is awake. */
@@ -857,6 +909,7 @@ export function useCaptainActions() {
     create,
     edit,
     spread,
+    standAlone,
     moveOut,
     putAway,
     matchTraits,

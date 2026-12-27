@@ -32,7 +32,7 @@ import { folderOf, readNotes, writeText } from "./files";
 import { linkMachines, readReach } from "./links";
 import { MachineWatch, useIsUp } from "./machines";
 import { useMovesIn, wantHomes } from "./movesIn";
-import { loadRecent } from "./recentStore";
+import { loadRecent, useNotesEdits } from "./recentStore";
 import { type Routine, useLoadedRoutines } from "./routines";
 import { checksum, saw, seenOn } from "./syncState";
 import { useCaptainActions } from "./useCaptainActions";
@@ -53,6 +53,7 @@ export function EverywhereSync(props: {
     <>
       <MachineWatch />
       <MovesIn captains={props.captains} />
+      <Alone captains={props.captains} />
       {several.map((captain) => (
         <CaptainSync key={captain.key} captain={captain} />
       ))}
@@ -99,11 +100,12 @@ function CaptainSync({ captain }: { readonly captain: Captain }) {
     },
   );
 
-  // Its notes, each time it finishes something or a machine is back.
+  // Its notes, each time it finishes something, the user corrects them or a machine is back.
+  const edits = useNotesEdits((state) => state[thread.id] ?? 0);
   useSettled(
     here.length < 2
       ? ""
-      : `${reachable} ${here.map((body) => body.latestRun?.completedAt ?? "").join()}`,
+      : `${reachable} ${edits} ${here.map((body) => body.latestRun?.completedAt ?? "").join()}`,
     1_500,
     async () => {
       const places = await Promise.all(
@@ -312,23 +314,50 @@ function MovesIn({ captains }: { readonly captains: ReadonlyArray<Captain> }) {
   const wanted = useMovesIn((state) => state.wanted);
   const { spread } = useCaptainActions();
   const busy = useRef(new Set<string>());
+  // What failed says why, and is tried again the next time the app opens.
+  const failed = useRef(new Set<string>());
+  const keyOf = (captain: Captain, home: EnvironmentId) => `${captain.key} ${home}`;
   useEffect(() => {
     for (const captain of captains) {
-      const homes = wanted[captain.key];
+      const homes = wanted[captain.key]?.filter((home) => !failed.current.has(keyOf(captain, home)));
       if (
-        !homes ||
+        !homes?.length ||
         busy.current.has(captain.key) ||
         captain.look.name === EGG_FACE ||
         threadPresence(captain.thread, undefined) === "working"
       )
         continue;
       busy.current.add(captain.key);
-      void spread(captain, homes).then(() => {
-        wantHomes(captain.key, null);
+      void spread(captain, homes).then((there) => {
+        const left = wanted[captain.key]!.filter((home) => !there.includes(home));
+        for (const home of left) failed.current.add(keyOf(captain, home));
+        wantHomes(captain.key, left);
         busy.current.delete(captain.key);
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `spread` is new on every render.
   }, [captains, wanted]);
+  return null;
+}
+
+/** Lets a captain's last machine run the routines it stood by for, also if it was away until now. */
+function Alone({ captains }: { readonly captains: ReadonlyArray<Captain> }) {
+  const { environments } = useEnvironments();
+  const { standAlone } = useCaptainActions();
+  const up = new Set(
+    environments.flatMap((entry) =>
+      entry.connection.phase === "connected" ? [entry.environmentId] : [],
+    ),
+  );
+  const waiting = captains.filter(
+    ({ bodies, thread }) =>
+      bodies.length === 1 &&
+      up.has(thread.environmentId) &&
+      seenOn(thread.id, thread.environmentId).isAlone === true,
+  );
+  useEffect(() => {
+    for (const { thread } of waiting) void standAlone(thread);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each, when it can be reached.
+  }, [waiting.map((captain) => captain.key).join()]);
   return null;
 }

@@ -302,7 +302,7 @@ function CaptainAccess({ captains }: { captains: ReadonlyArray<Captain> }) {
               key={captain.key}
               type="button"
               aria-pressed={on}
-              onClick={() => captain.bodies.forEach((body) => chooseAccess(body, !on))}
+              onClick={() => chooseAccess(captain.thread, !on)}
               className="group/access flex max-w-44 cursor-pointer items-center gap-1.5 rounded-lg border py-1 ps-1 pe-2 text-xs opacity-60 outline-none hover:bg-accent hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-emerald-500/40 aria-pressed:bg-emerald-500/10 aria-pressed:opacity-100"
             >
               <PixelAvatar look={captain.look} className="size-5" />

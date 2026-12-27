@@ -14,6 +14,7 @@ import { Textarea } from "../ui/textarea";
 import { type Captain, NOTES_FILE } from "./captains.logic";
 import { type Notes, readNotes, writeText } from "./files";
 import { PixelAvatar } from "./PixelAvatar";
+import { notesEdited } from "./recentStore";
 
 /** What a captain wrote down, for the user to read and correct. */
 export function MemoryDialog(props: {
@@ -42,8 +43,9 @@ export function MemoryDialog(props: {
     setState("saving");
     const { cwd, prefix } = notes.folder;
     const isSaved = await writeText(thread.environmentId, cwd, prefix + NOTES_FILE, text);
-    if (isSaved) props.onClose();
-    else setState("failed");
+    if (!isSaved) return setState("failed");
+    notesEdited(thread.id);
+    props.onClose();
   };
   const isChanged = notes != null && text !== notes.text;
   return (

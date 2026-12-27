@@ -44,14 +44,15 @@ function slugFromLabel(label: string): string {
 
 function cardFromLink(label: string, address: string): ChatCard | null {
   let url: URL;
+  let text: string;
   try {
     url = new URL(address);
+    text = decodeURIComponent(url.hash.split("=")[1] ?? "");
   } catch {
     return null;
   }
   if (url.origin + url.pathname.replace(/\/$/u, "") === REPO) {
-    const [name, value = ""] = url.hash.slice(1).split("=");
-    const text = decodeURIComponent(value);
+    const name = url.hash.slice(1).split("=")[0];
     if (name === "connect" && slugFrom(text)) return { kind: "connect", slug: slugFrom(text), link: null };
     if (name === "machine" && /^[\w-]{1,64}$/u.test(text)) return { kind: "machine", name: text };
     return null;
@@ -144,15 +145,32 @@ export function splitAgentNote(message: string): {
     : { said: message.slice(0, at), note: message.slice(at + AGENT_MARK.length) };
 }
 
-/** What the captain hears when the user answers a draft. */
-export function draftAnswer(before: Draft, after: Draft): string {
+function quoteDraft({ fields, text }: Draft): string {
+  const lines = [...fields.map(({ name, value }) => `${name}: ${value}`), "", text].join("\n").trim();
+  // Longer than any fence in the draft itself.
+  const fence = "`".repeat(
+    Math.max(3, ...[...lines.matchAll(/`{3,}/gu)].map(([mark]) => mark.length + 1)),
+  );
+  return `${fence}\n${lines}\n${fence}`;
+}
+
+/**
+ * What the captain hears when the user answers a draft. A message can hold several, so each answer
+ * says which one it is about. Without `after`, the user dropped it.
+ */
+export function draftAnswer(before: Draft, after: Draft | null): string {
   const same =
+    after !== null &&
     before.text === after.text &&
     before.fields.every(({ value }, index) => value === after.fields[index]?.value);
-  if (same) return "Yes, send it exactly as you wrote it.";
-  return `Yes, but send my version, word for word:\n\n\`\`\`\n${[
-    ...after.fields.map(({ name, value }) => `${name}: ${value}`),
-    "",
-    after.text,
-  ].join("\n")}\n\`\`\``;
+  const said =
+    after === null
+      ? "No, don't send that one."
+      : same
+        ? "Yes, send it exactly as you wrote it."
+        : `Yes, but send my version, word for word:\n\n${quoteDraft(after)}`;
+  return withAgentNote(
+    said,
+    `This is only about this draft${before.app === null ? "" : ` for ${before.app}`}, as you wrote it:\n\n${quoteDraft(before)}`,
+  );
 }

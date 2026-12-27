@@ -10,6 +10,8 @@ export interface SeenThere {
   readonly notes?: string;
   /** Ids of its routines. */
   readonly routines?: ReadonlyArray<string>;
+  /** It is the last one left, and its routines may still wait for the others. */
+  readonly isAlone?: boolean;
 }
 type Seen = Readonly<Record<string, SeenThere>>;
 

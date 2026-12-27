@@ -337,8 +337,24 @@ describe("cards in the chat", () => {
   it("tells the captain only what the user changed", () => {
     const draft = readDraft("app: gmail\nto: sam@example.com\nsubject: Hi\n\nHello\n\nBye");
     expect(draft).toMatchObject({ app: "gmail", text: "Hello\n\nBye" });
-    expect(draftAnswer(draft, draft)).toBe("Yes, send it exactly as you wrote it.");
-    expect(draftAnswer(draft, { ...draft, text: "Yo" })).toContain("subject: Hi\n\nYo");
+    const said = (after: typeof draft | null) => splitAgentNote(draftAnswer(draft, after)).said;
+    expect(said(draft)).toBe("Yes, send it exactly as you wrote it.");
+    expect(said({ ...draft, text: "Yo" })).toContain("subject: Hi\n\nYo");
+    expect(said(null)).toBe("No, don't send that one.");
+  });
+
+  it("says which of two drafts the user answered", () => {
+    const draft = readDraft("app: gmail\nto: sam@example.com\n\nUse this:\n```\nnpm i\n```");
+    for (const after of [draft, null]) {
+      const { note } = splitAgentNote(draftAnswer(draft, after));
+      expect(note).toContain("gmail");
+      expect(note).toContain("````\nto: sam@example.com\n\nUse this:");
+    }
+  });
+
+  it("leaves a broken link alone", () => {
+    const text = `[Connect](${REPO}#connect=%)`;
+    expect(readChat(text)).toEqual([{ kind: "text", text }]);
   });
 
   it("only takes a machine it can reach", () => {

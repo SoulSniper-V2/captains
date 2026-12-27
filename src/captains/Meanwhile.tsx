@@ -6,7 +6,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { cn } from "~/lib/utils";
 import { useThreadVisibleTurnItems } from "../../state/entities";
 import type ChatMarkdown from "../ChatMarkdown";
-import { CaptainText } from "./CaptainText";
+import { CaptainText, PART } from "./CaptainText";
 import type { ScopedThreadRef } from "./contracts";
 import type { Said } from "./everywhere";
 import { useRecent } from "./recentStore";
@@ -91,11 +91,11 @@ function Gap(
           <div key={entry.at} inert={!isLast} className={isLast ? undefined : "opacity-75"}>
             <CaptainText
               {...markdown}
+              {...PART}
               threadRef={threadRef}
               text={entry.text}
               streamingId={`${messageId}:${entry.at}`}
               isStreaming={false}
-              speechOffsets={false}
             />
           </div>
         );

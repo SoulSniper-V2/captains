@@ -4,6 +4,9 @@ import ChatMarkdown from "../ChatMarkdown";
 import { readChat } from "./cards";
 import { ChatCardView } from "./ChatCards";
 
+/** For a part of a message, where positions in the whole one are wrong. 0.1.17 has none of these. */
+export const PART = { speechOffsets: false };
+
 /** T3 Code's own message text, with the cards that captains put in it. */
 export function CaptainText(props: ComponentProps<typeof ChatMarkdown>) {
   const { text, threadRef, isStreaming, streamingId } = props;
@@ -16,9 +19,8 @@ export function CaptainText(props: ComponentProps<typeof ChatMarkdown>) {
           <ChatMarkdown
             key={`text:${index}`}
             {...props}
+            {...PART}
             text={part.text}
-            // Positions in the whole message, which this is only a part of.
-            speechOffsets={false}
           />
         ) : (
           <ChatCardView

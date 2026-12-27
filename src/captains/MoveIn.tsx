@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useEnvironments } from "../../state/environments";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { ProviderAuthenticationSection } from "../settings/ProviderAuthenticationSection";
+import { Button } from "../ui/button";
 import type { Captain } from "./captains.logic";
 import type { EnvironmentId } from "./contracts";
 import { useCaptainActions } from "./useCaptainActions";
@@ -25,16 +26,32 @@ export function MoveIn(props: {
   const { canWorkOn, spread } = useCaptainActions();
   const isReady = canWorkOn(to, thread.modelSelection);
   const isMoving = useRef(false);
-  useEffect(() => {
-    if (!isReady || isMoving.current) return;
+  const [hasFailed, setHasFailed] = useState(false);
+  const move = async () => {
+    if (isMoving.current) return;
     isMoving.current = true;
-    void spread(captain, [to]).then(() => {
-      isMoving.current = false;
-      onDone();
-    });
+    setHasFailed(false);
+    const there = await spread(captain, [to]);
+    isMoving.current = false;
+    if (there.includes(to)) onDone();
+    else setHasFailed(true);
+  };
+  useEffect(() => {
+    if (isReady) void move();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as soon as an agent can run.
   }, [isReady]);
 
+  if (hasFailed)
+    return (
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <p role="alert" className="text-destructive text-xs">
+          {thread.title} could not move in on {label}.
+        </p>
+        <Button type="button" size="sm" variant="outline" onClick={() => void move()}>
+          Try again
+        </Button>
+      </div>
+    );
   if (isReady)
     return <p className="mt-2 text-muted-foreground text-xs">{thread.title} is moving in…</p>;
   const provider =
