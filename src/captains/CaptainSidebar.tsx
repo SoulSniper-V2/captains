@@ -18,6 +18,7 @@ import {
   EllipsisIcon,
   InboxIcon,
   ListTodoIcon,
+  LayoutGridIcon,
   type LucideIcon,
   MessagesSquareIcon,
   PlusIcon,
@@ -45,6 +46,9 @@ import { ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { Menu, MenuItem, MenuPopup, MenuShortcut, MenuTrigger } from "../ui/menu";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { cn, randomUUID } from "~/lib/utils";
+import { AppGrants } from "./AppGrants";
+import { AppLogo, AppsDialog } from "./AppsDialog";
+import { connectedApps, refreshApps, useApps } from "./appsStore";
 import { ASK_SHORTCUT, AskDialog, isAskShortcut } from "./AskDialog";
 import { CalendarView } from "./CalendarView";
 import { CaptainAura } from "./CaptainAura";
@@ -67,7 +71,7 @@ import {
   urgentPresence,
   WORKING_KEY,
 } from "./captains.logic";
-import { CustomizePanel, ROW_STYLES, SORTS, VIEWS } from "./CustomizePanel";
+import { APPS_ROW, CustomizePanel, ROW_STYLES, SORTS, VIEWS } from "./CustomizePanel";
 import { PixelAvatar } from "./PixelAvatar";
 import { nextRun, routinesOf, useRoutines } from "./routines";
 import { RoutinesDialog } from "./RoutinesDialog";
@@ -91,6 +95,7 @@ type Request =
   | { readonly kind: "promote"; readonly thread: Thread }
   | { readonly kind: "ask"; readonly captain: Captain | null }
   | { readonly kind: "routines"; readonly captain: Captain }
+  | { readonly kind: "apps" }
   | {
       readonly kind: "section";
       readonly edit: Section | null;
@@ -145,7 +150,8 @@ export function SidebarNav(props: {
   const shown = VIEWS.filter(
     ({ value }) => !options.hiddenViews.includes(value) || props.view === value,
   );
-  if (shown.length === 0) return null;
+  const showApps = !options.hiddenViews.includes(APPS_ROW.value);
+  if (shown.length === 0 && !showApps) return null;
   return (
     <nav aria-label="Views" className="flex flex-col gap-px pb-1">
       {shown.map(({ value, label }) => {
@@ -174,7 +180,37 @@ export function SidebarNav(props: {
           </button>
         );
       })}
+      {showApps ? <AppsRow /> : null}
     </nav>
+  );
+}
+
+const LOGOS_SHOWN = 4;
+
+/** Opens Connect apps, and shows what is connected. */
+function AppsRow() {
+  const accounts = useApps((state) => state.accounts);
+  useEffect(() => void refreshApps(), []);
+  const connected = connectedApps(accounts);
+  return (
+    <button
+      type="button"
+      onClick={() => open({ kind: "apps" })}
+      className={cn(ROW_CLASS, "h-9 gap-3 px-2 text-sm")}
+    >
+      <LayoutGridIcon className="size-4.5 shrink-0 text-sidebar-muted-foreground" />
+      <span className="flex-1">{APPS_ROW.label}</span>
+      {connected.length === 0 ? null : (
+        <span className="flex items-center gap-1">
+          {connected.slice(0, LOGOS_SHOWN).map((slug) => (
+            <AppLogo key={slug} slug={slug} className="size-5 rounded-md p-0.5" />
+          ))}
+          {connected.length > LOGOS_SHOWN ? (
+            <span className={TIME_CLASS}>+{connected.length - LOGOS_SHOWN}</span>
+          ) : null}
+        </span>
+      )}
+    </button>
   );
 }
 
@@ -1019,6 +1055,8 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
       {request?.kind === "routines" ? (
         <RoutinesDialog captain={request.captain} onClose={close} />
       ) : null}
+      {request?.kind === "apps" ? <AppsDialog captains={captains} onClose={close} /> : null}
+      <AppGrants threads={props.threads} presenceOf={presenceOf} />
       {request?.kind === "section" ? (
         <SectionDialog
           current={
@@ -1115,6 +1153,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
                     New captain…
                   </MenuItem>
                   <MenuItem onClick={() => newSection([])}>New section…</MenuItem>
+                  <MenuItem onClick={() => open({ kind: "apps" })}>Connect apps…</MenuItem>
                   {hasCaptains ? (
                     <MenuItem onClick={() => open({ kind: "ask", captain: null })}>
                       Ask a captain…

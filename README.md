@@ -12,14 +12,16 @@ You don't fork the app. T3 Code has a menu item, **View → Use Custom Frontend�
 
 - **Captains.** Give an agent one job and pin it as a tile. The threads it starts stay under it.
 - **A chief of staff.** Captains can give each other work and send back the result. Ask the chief for something, and it goes to whichever captain owns that job.
-- **Ready-made captains.** Start from a chief of staff, bug fixer, reviewer or changelog writer, and change what you like.
+- **Your apps.** Connect Gmail, Google Calendar, Slack, Notion, GitHub, Linear and [a lot more](#connect-your-apps), then pick which captains can use them.
+- **Routines that only wake for news.** Every few minutes, your machine looks for a new pull request, a failed build or a changed web page. The captain sleeps until there is one, so checking uses no tokens.
+- **Ready-made captains.** Start from a chief of staff, inbox keeper, day planner, bug fixer, reviewer or changelog writer, and change what you like.
 - **Drag to hand off.** Drop any thread on a captain and it joins that captain's crew.
 - **24 pixel faces.** They blink, doze off and wave when they need you.
 - **Aura.** A captain at work gets one in its own color. The more threads it has running, the bigger it gets.
 - **Ask from anywhere.** Press ⌥⌘K (Ctrl+Alt+K on Windows and Linux) and send a captain a message without leaving your thread. Type `@` and a name to switch, and point it at the thread you're in if you want.
 - **Hover for the news.** What a captain is doing right now, the last thing it said, and what its crew is up to.
 - **Sections.** Group threads by hand, with an icon and a color. Running threads collect under Working.
-- **Routines and a calendar.** Wake a captain on a schedule and see the week ahead.
+- **A calendar.** See every routine in the week ahead. Start from a ready-made one, such as a morning brief, or let a webhook wake a captain.
 - **A Customize panel.** Big tiles, small tiles, tiny faces or a list. Full, compact or one-line threads. Turn off what you don't want.
 
 <img src="media/aura.gif" width="256" alt="Five captains in the sidebar. The ones that are working have a flickering pixel aura in their own color">
@@ -27,6 +29,10 @@ You don't fork the app. T3 Code has a menu item, **View → Use Custom Frontend�
 | | |
 | --- | --- |
 | ![Hovering a captain shows its last message and its threads](media/captains.webp) | ![Making a chief of staff: ready-made captains, face, color, name, job and routine](media/new-captain.webp) |
+
+| | |
+| --- | --- |
+| ![Connect apps: Gmail and Google Calendar are connected, and two captains can use them](media/apps.webp) | ![A routine that checks every 10 minutes and only wakes the captain if a pull request is new or changed](media/routine.webp) |
 
 ## Install
 
@@ -72,6 +78,23 @@ It finds your version by itself, except for the Linux AppImage. For that one, or
 The app updates itself. This frontend stays at the version you built, so run the installer again to catch up.
 
 To remove everything, choose **View → Restore Bundled Frontend**, then delete `~/t3code-captains` and `~/.captains`.
+
+## Connect your apps
+
+Open **Apps** in the sidebar. The first time, it asks for a key from [Composio](https://dashboard.composio.dev), the service that handles the sign-ins. It has a free plan. After that, press Connect, sign in, and pick the captains that can use your apps.
+
+- **Only the captains you pick get access**, and the threads they start. T3 Code's other threads don't.
+- **Captains are told to ask first.** They can read and draft, and should show you anything before they send, post, delete or pay. That is an instruction, not a lock, so give access to captains you'd trust with it.
+- **Your key** is stored on the device you typed it on, and as a secret in T3 Code's settings on each machine that has a captain with access. **Remove key** deletes it from the machines that are connected at that moment. To be sure, revoke it at Composio too.
+- What a captain reads goes through Composio and to the model it runs on.
+
+Already have an MCP server for something? Add it in **Settings → Tools**. That works without Composio.
+
+## Routines that wait for news
+
+Right-click a captain and choose **Routines…**. Under the time, set **Wake up** to *only if* a pull request changed, an issue is new, a GitHub Actions run failed, the main branch moved, a web page changed, or a command of your own prints something else than last time.
+
+The check is a small shell script that T3 Code runs before each run. It compares a checksum with the last one, in `~/.t3-captains/watches`. The GitHub ones need [`gh`](https://cli.github.com) signed in on that machine. It works on macOS and Linux.
 
 ## The dithered planet
 

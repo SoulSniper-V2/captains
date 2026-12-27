@@ -11,20 +11,32 @@ import type {
   ProjectId,
   RuntimeMode,
   ScheduledTask,
+  ServerSettings,
   ThreadGroup,
   ThreadId,
 } from "./contracts";
 import { useMessages } from "gt-react";
 
 import { newMessageId, newThreadId, randomUUID } from "../../lib/utils";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
-import { serverEnvironment } from "../../state/server";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
+  APPS_SERVER,
+  appsServer,
+  hasAppsServer,
+  isOtherServer,
+  readSwitches,
+  withApps,
+} from "./access";
+import { useApps, wantAccess } from "./appsStore";
+import {
+  APPS_NOTE,
   type Captain,
   captainBrief,
   captainGroup,
@@ -33,9 +45,11 @@ import {
   projectNote,
   type Section,
   sectionKeyOf,
+  threadKeyOf,
 } from "./captains.logic";
 import { showMove } from "./pendingMoves";
-import { type Routine, type RoutineDraft, routineSchedule } from "./routines";
+import { type Routine, type RoutineDraft, routinePrompt, routineSchedule } from "./routines";
+import { readWatch, watchScript } from "./watches";
 
 type Thread = EnvironmentThreadShell;
 type NamedTraits = CaptainTraits & { readonly name: string };
@@ -49,9 +63,14 @@ export interface NewCaptain extends NamedTraits {
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly routine: { readonly draft: RoutineDraft; readonly label: string } | null;
+  /** Lets it use the user's connected apps. */
+  readonly apps: boolean;
 }
 
 const QUIET = { reportFailure: false } as const;
+
+const settingsOf = (environmentId: EnvironmentId): ServerSettings | undefined =>
+  appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
 
 const membersOf = (groupId: string) =>
   readThreadShells().filter((thread) => thread.group?.id === groupId);
@@ -66,6 +85,7 @@ export function useCaptainActions() {
   const unpin = useOrchestrationCommand(threadEnvironment.unpin, QUIET);
   const openScratch = useAtomCommand(projectEnvironment.openScratch, QUIET);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, QUIET);
+  const setToolOverrides = useOrchestrationCommand(threadEnvironment.setToolOverrides, QUIET);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, QUIET);
   const upsertTask = useAtomCommand(serverEnvironment.upsertScheduledTask, QUIET);
   const setTaskEnabled = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, QUIET);
@@ -138,21 +158,31 @@ export function useCaptainActions() {
     return landed("Could not move the captain", result);
   };
 
-  const addRoutine = async (
+  /** Adds a routine, or changes `current`. */
+  const saveRoutine = async (
     thread: Pick<
       Thread,
       "environmentId" | "id" | "projectId" | "title" | "modelSelection" | "runtimeMode"
     >,
     draft: RoutineDraft,
-  ) =>
-    landed(
+    current: ScheduledTask | null = null,
+  ) => {
+    const { watch } = draft;
+    const before = readWatch(current?.gateScript);
+    // The same watch keeps its place. A changed one starts over.
+    const watchId =
+      before !== null && before.kind === watch?.kind && before.value === watch.value.trim()
+        ? before.id
+        : randomUUID();
+    return landed(
       "Could not save the routine",
       await upsertTask({
         environmentId: thread.environmentId,
         input: {
-          title: `${thread.title}: ${draft.prompt.split(/[.\n]/u)[0]!.slice(0, 60)}`,
-          prompt: draft.prompt,
-          enabled: true,
+          ...(current === null ? {} : { id: current.id, requireExisting: true }),
+          title: `${thread.title}: ${draft.prompt.trim().split(/[.\n]/u)[0]!.slice(0, 60)}`,
+          prompt: routinePrompt(draft),
+          enabled: current?.enabled ?? true,
           schedule: routineSchedule(draft),
           projectId: thread.projectId,
           threadId: thread.id,
@@ -162,9 +192,16 @@ export function useCaptainActions() {
           modelSelection: thread.modelSelection,
           runtimeMode: thread.runtimeMode,
           interactionMode: "default",
+          // Older servers don't know the field, so it is only there when it says something.
+          ...(watch !== null && draft.cadence !== "webhook"
+            ? { gateScript: watchScript(watch, watchId) }
+            : current?.gateScript === undefined
+              ? {}
+              : { gateScript: null }),
         },
       }),
     );
+  };
 
   const create = async (input: NewCaptain): Promise<ThreadId | null> => {
     const { environmentId, modelSelection, runtimeMode } = input;
@@ -195,6 +232,7 @@ export function useCaptainActions() {
             machine: input.machine,
             project: input.project?.title ?? null,
             routine: input.routine?.label ?? null,
+            apps: input.apps,
           }),
           attachments: [],
         },
@@ -224,8 +262,11 @@ export function useCaptainActions() {
       "The captain may settle when idle",
       await setAutoSettle({ environmentId, input: { threadId, enabled: false } }),
     );
+    // T3 Code fixes a thread's tools while it works, so this waits for the introduction to end.
+    if (input.apps)
+      wantAccess(threadKeyOf({ environmentId, id: threadId }), { on: true, tell: false });
     if (input.routine)
-      await addRoutine(
+      await saveRoutine(
         {
           environmentId,
           id: threadId,
@@ -320,7 +361,13 @@ export function useCaptainActions() {
           message: {
             messageId: newMessageId(),
             role: "user",
-            text: captainBrief({ threadId: thread.id, traits, ...brief, routine: null }),
+            text: captainBrief({
+              threadId: thread.id,
+              traits,
+              ...brief,
+              routine: null,
+              apps: false,
+            }),
             attachments: [],
           },
           modelSelection: thread.modelSelection,
@@ -346,6 +393,104 @@ export function useCaptainActions() {
         },
       }),
     );
+
+  const putAppsServer = async (environmentId: EnvironmentId, key: string) =>
+    landed(
+      "Could not give that machine your apps",
+      await updateSettings({
+        environmentId,
+        input: {
+          patch: { mcpServers: { [APPS_SERVER]: appsServer(key, settingsOf(environmentId)) } },
+        },
+      }),
+    );
+
+  /**
+   * Lets a captain use the user's connected apps, or stops it. Null while T3 Code refuses because
+   * the captain works, so the caller can try again.
+   */
+  const setApps = async (
+    thread: Thread,
+    { on, tell }: { readonly on: boolean; readonly tell: boolean },
+  ): Promise<boolean | null> => {
+    const { environmentId } = thread;
+    const { key } = useApps.getState();
+    const settings = settingsOf(environmentId);
+    if (on) {
+      const problem =
+        key === null
+          ? "Add your Composio key in Apps first."
+          : settings === undefined
+            ? "Its machine is not connected."
+            : isOtherServer(settings)
+              ? `That machine already has another MCP server named ${APPS_SERVER}. Rename it in Settings → Tools.`
+              : null;
+      if (problem !== null) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: `Could not give ${thread.title} your apps`,
+            description: problem,
+          }),
+        );
+        return false;
+      }
+      if (!hasAppsServer(settings) && !(await putAppsServer(environmentId, key!))) return false;
+    }
+    const switched = await setToolOverrides({
+      environmentId,
+      input: { threadId: thread.id, toolOverrides: withApps(readSwitches(thread), on) },
+    });
+    if (switched._tag === "Failure") {
+      const reason = thrownErrorMessage(squashAtomCommandFailure(switched), m) ?? "";
+      if (/current work/iu.test(reason)) return null;
+      return landed(`Could not change what ${thread.title} can use`, switched);
+    }
+    if (!on || !tell) return true;
+    return landed(
+      `${thread.title} can use your apps, but could not be told`,
+      await startTurn({
+        environmentId,
+        input: {
+          threadId: thread.id,
+          message: { messageId: newMessageId(), role: "user", text: APPS_NOTE, attachments: [] },
+          modelSelection: thread.modelSelection,
+          runtimeMode: thread.runtimeMode,
+          interactionMode: thread.interactionMode,
+        },
+      }),
+    );
+  };
+
+  /** Machines that have the apps server, among those connected now. */
+  const appMachines = () =>
+    [...appAtomRegistry.get(environmentServerConfigsAtom)].flatMap(([environmentId, config]) =>
+      hasAppsServer(config.settings) ? [environmentId] : [],
+    );
+
+  /** Writes a new key to the machines that had the old one. */
+  const renewAppsKey = async (key: string) => {
+    for (const environmentId of appMachines()) await putAppsServer(environmentId, key);
+  };
+
+  /** Takes the key off every connected machine, and access from every thread that had it. */
+  const removeApps = async (): Promise<boolean> => {
+    let done = true;
+    for (const environmentId of appMachines())
+      done =
+        landed(
+          "Could not remove the key from a machine",
+          await updateSettings({
+            environmentId,
+            input: { patch: { mcpServers: { [APPS_SERVER]: null } } },
+          }),
+        ) && done;
+    // Otherwise a key added later would give these threads access again.
+    for (const thread of readThreadShells())
+      if (readSwitches(thread)?.mcpServers?.[APPS_SERVER] === true)
+        wantAccess(threadKeyOf(thread), { on: false, tell: false });
+    return done;
+  };
 
   const placeCaptain = (captain: Captain, place: Pick<CaptainTraits, "tile" | "section">) =>
     edit(captain, { ...captain, ...place, name: captain.thread.title });
@@ -438,7 +583,10 @@ export function useCaptainActions() {
     editSection,
     dissolveSection,
     retire,
-    addRoutine,
+    setApps,
+    renewAppsKey,
+    removeApps,
+    saveRoutine,
     runRoutine: onTask(runTask),
     deleteRoutine: onTask(deleteTask),
     toggleRoutine: async ({ environmentId, task }: Routine) =>
