@@ -1,35 +1,18 @@
 import type { ComponentProps } from "react";
 
-import ChatMarkdown from "../ChatMarkdown";
-import { readChat } from "./cards";
-import { ChatCardView } from "./ChatCards";
+import type ChatMarkdown from "../ChatMarkdown";
+import { CaptainText } from "./CaptainText";
+import { Meanwhile } from "./Meanwhile";
 
-/** T3 Code's own message text, with the cards that captains put in it. */
+/** What an agent says in the chat: its text and cards, then what was said elsewhere since. */
 export default function CaptainMarkdown(props: ComponentProps<typeof ChatMarkdown>) {
-  const { text, threadRef, isStreaming, streamingId } = props;
-  const parts = readChat(text, !isStreaming);
-  if (!threadRef || parts.every((part) => part.kind === "text")) return <ChatMarkdown {...props} />;
+  const { threadRef, streamingId, isStreaming } = props;
   return (
-    <div className="flex flex-col gap-3">
-      {parts.map((part, index) =>
-        part.kind === "text" ? (
-          <ChatMarkdown
-            key={`text:${index}`}
-            {...props}
-            text={part.text}
-            // Positions in the whole message, which this is only a part of.
-            speechOffsets={false}
-          />
-        ) : (
-          <ChatCardView
-            key={`card:${index}`}
-            id={`${streamingId ?? "message"}:${index}`}
-            messageId={streamingId ?? null}
-            threadRef={threadRef}
-            card={part.card}
-          />
-        ),
-      )}
-    </div>
+    <>
+      <CaptainText {...props} />
+      {threadRef && streamingId && !isStreaming ? (
+        <Meanwhile {...props} threadRef={threadRef} messageId={streamingId} />
+      ) : null}
+    </>
   );
 }

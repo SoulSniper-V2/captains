@@ -29,9 +29,10 @@ import {
 } from "./everywhere";
 import { EGG_FACE } from "./faceFile";
 import { folderOf, readNotes, writeText } from "./files";
-import { readReach } from "./links";
+import { linkMachines, readReach } from "./links";
 import { MachineWatch, useIsUp } from "./machines";
 import { useMovesIn, wantHomes } from "./movesIn";
+import { loadRecent } from "./recentStore";
 import { type Routine, useLoadedRoutines } from "./routines";
 import { checksum, saw, seenOn } from "./syncState";
 import { useCaptainActions } from "./useCaptainActions";
@@ -169,8 +170,17 @@ function CaptainSync({ captain }: { readonly captain: Captain }) {
     },
   );
 
+  // For the chat to show where they were, on the machine it is awake on.
+  const awakeKey = threadKeyOf(thread);
+  const isHere = isConnected(thread.environmentId);
+  useEffect(() => {
+    if (isHere) void loadRecent(thread);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the file only changes while it sleeps.
+  }, [awakeKey, isHere]);
+
   // Its routines, only while all of its machines answer: a silent one is not one without any.
   const machines = bodies.map((body) => body.environmentId);
+  const tried = useRef(new Set<string>());
   const loaded = useLoadedRoutines(here.map((body) => body.environmentId));
   const all =
     here.length === bodies.length && machines.every((machine) => loaded.has(machine)) ? loaded : null;
@@ -204,6 +214,16 @@ function CaptainSync({ captain }: { readonly captain: Captain }) {
         // It can't say whom it reaches, so nothing is certain.
         if (links === null) return;
         reach.push(...links);
+      }
+      // One may have come within reach since, so ask again, once for each visit.
+      for (const from of machines) {
+        for (const to of machines) {
+          const pair = `${from} ${to}`;
+          if (from === to || tried.current.has(pair)) continue;
+          if (reach.some((entry) => entry.from === from && entry.to === to)) continue;
+          tried.current.add(pair);
+          if (await linkMachines(from, to)) reach.push(...((await readReach(from)) ?? []));
+        }
       }
       const places = machines.map((machine) => ({
         machine,

@@ -548,7 +548,7 @@ const APPS_RULES = `They all start with COMPOSIO_.
 
 const CARDS = `Some lines turn into cards in this chat. Each one needs a line of its own.
 - To have me connect an app, write \`[Connect Gmail](${REPO}#connect=gmail)\`, with the app's own name and slug. I press it, sign in, and you get a message when it is done. Never send me to a settings page for that.
-- To show me something you want to send for me, an email, a message or a post, write a code block with the language \`draft\`: a line \`app: gmail\`, then lines like \`to: …\` and \`subject: …\`, an empty line, and the text. I can change it, send it or drop it right there, and you get my answer as a message. Don't repeat the text outside the block.
+- To show me something you want to send for me, an email, a message or a post, write a code block with the language \`draft\`: a line \`app: gmail\`, then lines like \`to: …\` and \`subject: …\`, an empty line, and the text. I can change it, send it or drop it right there, and you get my answer as a message. Don't repeat the text outside the block. Leave no blanks in it: if you miss something, ask me first.
 - When I correct you or tell you how I like something, add it to your notes under "Learned". Then end your reply with \`**Learned:** \` and the lesson in a few words.`;
 
 /** Where agents read how Captains works, whichever machine they are on. */

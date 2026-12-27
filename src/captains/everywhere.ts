@@ -15,7 +15,7 @@ import { quoted } from "./watches";
 type Thread = EnvironmentThreadShell;
 
 /** A thread's first message comes with the thread, so it isn't the user talking to it. */
-const ARRIVAL_MS = 60_000;
+const ARRIVAL_MS = 10_000;
 
 const spokenAt = (thread: Thread): string => {
   const at = thread.latestUserMessageAt;
@@ -198,6 +198,27 @@ export function recentFile(input: {
     entries.unshift(entry);
   }
   return `# What was said last, on ${input.machine}\n\nCopied here so that you can carry on. This is your own conversation with the user.\n\n${entries.join("\n")}`;
+}
+
+export interface Recent {
+  readonly machine: string;
+  readonly said: ReadonlyArray<Said>;
+}
+
+/** The other way round, to show it. Null when it isn't one of these files. */
+export function readRecent(text: string): Recent | null {
+  const machine = /^# What was said last, on (.+)$/mu.exec(text)?.[1];
+  if (machine === undefined) return null;
+  // Only a heading that ends in a time starts a message. A captain writes headings too.
+  const parts = text.split(/^## (.+), (\d{4}-\d\d-\d\dT[\d:.]+Z)$/mu).slice(1);
+  const said: Said[] = [];
+  for (let at = 0; at + 2 < parts.length; at += 3)
+    said.push({
+      who: parts[at] === "User" ? "user" : "captain",
+      at: parts[at + 1]!,
+      text: parts[at + 2]!.trim(),
+    });
+  return { machine, said };
 }
 
 /** Threads of one captain, by its thread id, in the order they were made. */

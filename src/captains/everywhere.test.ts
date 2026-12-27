@@ -21,6 +21,7 @@ import {
   planNotes,
   planRoutines,
   type Reach,
+  readRecent,
   recentFile,
   routineOrder,
   standbyGate,
@@ -273,6 +274,21 @@ describe("notes on several machines", () => {
     expect(file).toContain("message 49");
     expect(file).toContain("[cut]");
     expect(file).not.toContain("message 3\n");
+    const recent = readRecent(
+      recentFile({
+        name: "pip",
+        machine: "laptop",
+        said: [
+          { who: "user", at: `${DAY}08:00:00.000Z`, text: "What's new?" },
+          { who: "captain", at: `${DAY}08:00:05.000Z`, text: "## Today, briefly\n\nNothing." },
+        ],
+      }),
+    );
+    expect(recent?.machine).toBe("laptop");
+    expect(recent?.said).toEqual([
+      { who: "user", at: `${DAY}08:00:00.000Z`, text: "What's new?" },
+      { who: "captain", at: `${DAY}08:00:05.000Z`, text: "## Today, briefly\n\nNothing." },
+    ]);
   });
 });
 

@@ -57,7 +57,7 @@ export async function readReach(from: EnvironmentId): Promise<Reach[] | null> {
   const listed = await executeAtomQuery(
     appAtomRegistry,
     peerLinkEnvironment.list({ environmentId: from, input: {} }),
-    { label: "List a machine's links", ...QUIET },
+    { label: "List a machine's links", ...QUIET, refresh: true },
   );
   if (listed._tag === "Failure") return null;
   return listed.value.links.flatMap((link) =>
