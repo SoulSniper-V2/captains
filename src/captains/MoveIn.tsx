@@ -7,7 +7,7 @@ import { ProviderAuthenticationSection } from "../settings/ProviderAuthenticatio
 import { Button } from "../ui/button";
 import type { Captain } from "./captains.logic";
 import type { EnvironmentId } from "./contracts";
-import { useCaptainActions } from "./useCaptainActions";
+import { useCanWorkOn, useCaptainActions } from "./useCaptainActions";
 
 /**
  * Moves a captain in on a machine that was just added. A new machine has no account to run agents
@@ -23,8 +23,8 @@ export function MoveIn(props: {
   const { environments } = useEnvironments();
   const label = environments.find((entry) => entry.environmentId === to)?.label ?? "that machine";
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(to));
-  const { canWorkOn, spread } = useCaptainActions();
-  const isReady = canWorkOn(to, thread.modelSelection);
+  const { spread } = useCaptainActions();
+  const isReady = useCanWorkOn(to, thread.modelSelection);
   const isMoving = useRef(false);
   const [hasFailed, setHasFailed] = useState(false);
   const move = async () => {

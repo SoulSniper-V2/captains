@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -148,11 +149,13 @@ const labelOf = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId)?.entry.target
     .label ?? "another machine";
 
-/** The model a captain has, if this machine has it too, or else the machine's own choice. */
-const modelOn = (environmentId: EnvironmentId, like: ModelSelection): ModelSelection | null => {
-  const settings = settingsOf(environmentId);
+/** The model a captain has, if a machine has it too, or else the machine's own choice. */
+const modelFrom = (
+  settings: ServerSettings | undefined,
+  providers: Parameters<typeof providerInstanceEntriesFor>[0],
+  like: ModelSelection,
+): ModelSelection | null => {
   if (!settings) return null;
-  const providers = appAtomRegistry.get(providersIgnoringCheckedAtAtom(environmentId));
   const entries = providerInstanceEntriesFor(providers, settings, null);
   const usual = captainDefaultModel(settings, null, entries);
   return (
@@ -160,9 +163,19 @@ const modelOn = (environmentId: EnvironmentId, like: ModelSelection): ModelSelec
   );
 };
 
-/** Whether an agent can run on that machine at all. */
-const canWorkOn = (environmentId: EnvironmentId, like: ModelSelection) =>
-  modelOn(environmentId, like) !== null;
+const modelOn = (environmentId: EnvironmentId, like: ModelSelection) =>
+  modelFrom(
+    settingsOf(environmentId),
+    appAtomRegistry.get(providersIgnoringCheckedAtAtom(environmentId)),
+    like,
+  );
+
+/** Whether an agent can run on that machine at all. A hook, because a new machine tells it late. */
+export function useCanWorkOn(environmentId: EnvironmentId, like: ModelSelection): boolean {
+  const settings = useAtomValue(environmentServerConfigsAtom).get(environmentId)?.settings;
+  const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
+  return modelFrom(settings, providers, like) !== null;
+}
 
 export function useCaptainActions() {
   const m = useMessages();
@@ -915,7 +928,6 @@ export function useCaptainActions() {
     matchTraits,
     copyRoutine,
     carryOn,
-    canWorkOn,
     linkMachines,
     changeProject,
     placeCaptain,
