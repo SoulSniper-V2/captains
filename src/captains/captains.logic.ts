@@ -666,7 +666,7 @@ You are still an egg: you have no name and no face. Do this now, quickly, and wi
 Then say hello: who you are, what you will do and when, in at most three short sentences. If you need an app, end with its Connect button. If one question would really change how you work, ask it.`;
 };
 
-export const FACE_RULES = `At most 14 characters wide and 13 lines high, at least 9 lines. Use \`#\` for the body, \`o\` for the eyes, \`+\` for a lighter part, \`-\` for a darker part and \`.\` for empty. Make a small creature or thing with a clear outline that suits your job: symmetrical if it faces us, two eyes of 2×2 with body around them, and one detail people remember, such as ears, a hat, an antenna or a tail. Leave gaps so that parts read as parts. This is a cat:
+export const FACE_RULES = `At most 14 characters wide and 13 lines high, at least 9 lines. Use \`#\` for the body, \`o\` for the eyes, \`+\` for a lighter part, \`-\` for a darker part and \`.\` for empty. Make a small creature or thing with a clear outline that suits your job: symmetrical if it faces us, two eyes of 2×2 with body around them, and one detail people remember, such as ears, a hat, an antenna or a tail. Leave gaps so that parts read as parts. Make it cute and friendly: mostly head, level square eyes, and only \`#\` next to them, because dark or slanted parts there look angry. Use few \`+\` and \`-\`. This is a cat:
 \`\`\`
 ..##......##..
 ..###....###..

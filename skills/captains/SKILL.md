@@ -38,6 +38,8 @@ Set the group's icon name to the file's name without `.txt`. For a new drawing, 
 - At most 14 wide and 13 high, at least 9 high.
 - `#` body, `o` eyes, `+` lighter, `-` darker, `.` empty.
 - A clear outline, two eyes of 2×2 with body around them, one detail people remember.
+- Cute and friendly: mostly head, level square eyes, only `#` next to them. Dark or slanted parts there
+  look angry.
 
 ```
 ..##......##..
