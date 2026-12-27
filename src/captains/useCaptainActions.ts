@@ -149,6 +149,10 @@ const modelOn = (environmentId: EnvironmentId, like: ModelSelection): ModelSelec
   );
 };
 
+/** Whether an agent can run on that machine at all. */
+const canWorkOn = (environmentId: EnvironmentId, like: ModelSelection) =>
+  modelOn(environmentId, like) !== null;
+
 export function useCaptainActions() {
   const m = useMessages();
   const setGroup = useOrchestrationCommand(threadEnvironment.setGroup, QUIET);
@@ -858,6 +862,7 @@ export function useCaptainActions() {
     matchTraits,
     copyRoutine,
     carryOn,
+    canWorkOn,
     linkMachines,
     changeProject,
     placeCaptain,

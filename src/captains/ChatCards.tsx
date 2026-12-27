@@ -19,6 +19,7 @@ import { type ChatCard, type Draft, draftAnswer } from "./cards";
 import { aboutApp, loadMachine, type NewMachine } from "./cloud";
 import { EnvironmentId, type ScopedThreadRef } from "./contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { MoveIn } from "./MoveIn";
 import { PixelAvatar } from "./PixelAvatar";
 import { open, useCaptainList } from "./requests";
 import { useCaptainActions } from "./useCaptainActions";
@@ -333,6 +334,9 @@ function DraftCard(props: CardProps & { readonly draft: Draft }) {
   );
 }
 
+/** Marks a machine that is paired while the captain is not there yet. */
+const JOINING = "joining:";
+
 /** A machine the captain made for the user. One press adds it, and the captain moves in. */
 function MachineCard(props: CardProps & { readonly name: string }) {
   const { threadRef, name } = props;
@@ -342,7 +346,7 @@ function MachineCard(props: CardProps & { readonly name: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const captain = useCardCaptain(threadRef);
   const pair = useAtomCommand(connectPairing, { reportFailure: false, reportDefect: false });
-  const { linkMachines, spread } = useCaptainActions();
+  const { linkMachines } = useCaptainActions();
   const { environmentId } = threadRef;
   useEffect(() => {
     let isGone = false;
@@ -367,13 +371,14 @@ function MachineCard(props: CardProps & { readonly name: string }) {
     const added = EnvironmentId.make(paired.value);
     setStep("Linking your machines…");
     await linkMachines(environmentId, added);
-    if (captain) {
-      setStep(`${captain.thread.title} is moving in…`);
-      await spread(captain, [added]);
-    }
     setStep(null);
-    setAnswer(added);
+    // Kept, because the link works only once and a sign-in may still follow.
+    setAnswer(captain ? `${JOINING}${added}` : added);
   };
+  const joining = answer?.startsWith(JOINING)
+    ? EnvironmentId.make(answer.slice(JOINING.length))
+    : null;
+  const isDone = answer !== null && joining === null;
 
   const label = machine?.label ?? name;
   return (
@@ -386,18 +391,18 @@ function MachineCard(props: CardProps & { readonly name: string }) {
           <CloudIcon aria-hidden className="size-6 shrink-0 text-muted-foreground" />
         )
       }
-      title={answer === null ? `${label} is ready` : label}
+      title={isDone ? label : `${label} is ready`}
       about={
         machine === null && answer === null
           ? "Its pairing link is gone. Ask for a new one."
           : ([machine?.about, machine?.price].filter(Boolean).join(" · ") ||
             "A machine your captain made")
       }
-      isDone={answer !== null}
+      isDone={isDone}
       action={
-        answer !== null ? (
+        isDone ? (
           <Done>Added</Done>
-        ) : machine ? (
+        ) : machine && joining === null ? (
           <Button type="button" size="sm" disabled={step !== null} onClick={() => void add()}>
             {step ?? (captain ? "Add and move in" : "Add machine")}
           </Button>
@@ -408,6 +413,9 @@ function MachineCard(props: CardProps & { readonly name: string }) {
         <p role="alert" className="mt-2 text-destructive text-xs">
           {problem}
         </p>
+      ) : null}
+      {captain && joining ? (
+        <MoveIn captain={captain} to={joining} onDone={() => setAnswer(joining)} />
       ) : null}
     </Card>
   );
