@@ -1,0 +1,313 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import * as DateTime from "effect/DateTime";
+import { useEffect, useEffectEvent, useRef } from "react";
+
+import { readComposerDraftPrompt } from "../../composerDraftStore";
+import { useThreadVisibleTurnItems } from "../../state/entities";
+import { useEnvironments } from "../../state/environments";
+import { stackedThreadToast, toastManager } from "../ui/toast";
+import {
+  activityOf,
+  type Captain,
+  isCaptainAt,
+  NOTES_FILE,
+  RECENT_FILE,
+  threadKeyOf,
+  threadPresence,
+} from "./captains.logic";
+import type { EnvironmentId, ScopedThreadRef } from "./contracts";
+import {
+  awakeOf,
+  planNotes,
+  planRoutines,
+  type Reach,
+  recentFile,
+  routineOrder,
+  type Said,
+} from "./everywhere";
+import { EGG_FACE } from "./faceFile";
+import { folderOf, readNotes, writeText } from "./files";
+import { readReach } from "./links";
+import { MachineWatch, useIsUp } from "./machines";
+import { useMovesIn, wantHomes } from "./movesIn";
+import { type Routine, useLoadedRoutines } from "./routines";
+import { checksum, saw, seenOn } from "./syncState";
+import { useCaptainActions } from "./useCaptainActions";
+
+type Thread = EnvironmentThreadShell;
+
+/**
+ * Keeps each captain the same on all of its machines, and wakes it on the next one when its own
+ * goes away. It copies files and settings, so none of this starts an agent.
+ */
+export function EverywhereSync(props: {
+  readonly captains: ReadonlyArray<Captain>;
+  readonly routeThreadKey: string | null;
+  readonly onOpen: (ref: ScopedThreadRef) => void;
+}) {
+  const several = props.captains.filter((captain) => captain.bodies.length > 1);
+  return (
+    <>
+      <MachineWatch />
+      <MovesIn captains={props.captains} />
+      {several.map((captain) => (
+        <CaptainSync key={captain.key} captain={captain} />
+      ))}
+      <WakeUps captains={several} routeThreadKey={props.routeThreadKey} onOpen={props.onOpen} />
+    </>
+  );
+}
+
+/** Runs `work` a moment after `when` changes, and never twice at once. */
+function useSettled(when: string, delay: number, work: () => Promise<void>) {
+  const run = useEffectEvent(work);
+  const busy = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    if (when === "") return;
+    const timer = setTimeout(() => {
+      busy.current = busy.current.then(run).catch(() => undefined);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [when, delay]);
+}
+
+function CaptainSync({ captain }: { readonly captain: Captain }) {
+  const { environments } = useEnvironments();
+  const { matchTraits, copyRoutine, deleteRoutine } = useCaptainActions();
+  const isConnected = (id: EnvironmentId) =>
+    environments.find((entry) => entry.environmentId === id)?.connection.phase === "connected";
+  const labelOf = (id: EnvironmentId) =>
+    environments.find((entry) => entry.environmentId === id)?.label ?? "another machine";
+  const { bodies, thread } = captain;
+  const here = bodies.filter((body) => isConnected(body.environmentId));
+  const reachable = here.map((body) => body.environmentId).join();
+
+  // Its name, look and place.
+  const traits = (body: Thread) =>
+    JSON.stringify([body.title, body.group?.name, body.group?.icon, body.pinnedAt != null]);
+  const different = here.filter((body) => traits(body) !== traits(thread));
+  useSettled(
+    different.length === 0 || !isConnected(thread.environmentId)
+      ? ""
+      : [thread, ...different].map(traits).join(),
+    2_500,
+    async () => {
+      for (const body of different) await matchTraits(body, captain);
+    },
+  );
+
+  // Its notes, each time it finishes something or a machine is back.
+  useSettled(
+    here.length < 2
+      ? ""
+      : `${reachable} ${here.map((body) => body.latestRun?.completedAt ?? "").join()}`,
+    1_500,
+    async () => {
+      const places = await Promise.all(
+        here.map(async (body) => ({ body, notes: await readNotes(body) })),
+      );
+      const { text, lost } = planNotes(
+        places.map(({ body, notes }) => ({
+          machine: body.environmentId,
+          text: notes?.text ?? null,
+          isChanged:
+            notes !== null &&
+            seenOn(body.id, body.environmentId).notes !== checksum(notes.text),
+          at: activityOf(body),
+        })),
+      );
+      if (text === null) return;
+      for (const { body, notes } of places) {
+        const { environmentId, id } = body;
+        const folder = folderOf(body);
+        if (folder === null) continue;
+        const write = (file: string, contents: string) =>
+          writeText(environmentId, folder.cwd, folder.prefix + file, contents);
+        if (lost.includes(environmentId) && notes) await write("CAPTAIN.older.md", notes.text);
+        const isSame = notes?.canWrite === true && notes.text === text;
+        if (isSame || (await write(NOTES_FILE, text)))
+          saw(id, environmentId, { notes: checksum(text) });
+      }
+    },
+  );
+
+  // What was said last. From the machine where that was, also when it has just gone away.
+  const source = awakeOf(bodies, () => true);
+  const items = useThreadVisibleTurnItems(scopeThreadRef(source.environmentId, source.id));
+  const said = items.flatMap(({ item }): Said[] => {
+    if (item.type === "user_message" && item.text.trim() !== "")
+      return [{ who: "user", at: DateTime.formatIso(item.updatedAt), text: item.text }];
+    if (item.type === "assistant_message" && !item.streaming && item.text.trim() !== "")
+      return [{ who: "captain", at: DateTime.formatIso(item.updatedAt), text: item.text }];
+    return [];
+  });
+  const others = here.filter((body) => body !== source);
+  useSettled(
+    others.length === 0 || said.length === 0
+      ? ""
+      : `${reachable} ${said.length} ${said.at(-1)!.text.length}`,
+    1_500,
+    async () => {
+      const contents = recentFile({
+        name: source.title,
+        machine: labelOf(source.environmentId),
+        // The brief is in its notes, and long.
+        said: said.filter(({ text }) => !/^You are .{1,90}, a captain in T3 Code/u.test(text)),
+      });
+      for (const body of others) {
+        const folder = folderOf(body);
+        if (folder)
+          await writeText(
+            body.environmentId,
+            folder.cwd,
+            folder.prefix + RECENT_FILE,
+            contents,
+          );
+      }
+    },
+  );
+
+  // Its routines, only while all of its machines answer: a silent one is not one without any.
+  const machines = bodies.map((body) => body.environmentId);
+  const loaded = useLoadedRoutines(here.map((body) => body.environmentId));
+  const all =
+    here.length === bodies.length && machines.every((machine) => loaded.has(machine)) ? loaded : null;
+  const mine = (machine: EnvironmentId): Routine[] =>
+    (all?.get(machine) ?? []).filter(({ task }) => task.threadId === thread.id);
+  useSettled(
+    all === null
+      ? ""
+      : machines
+          .map((machine) =>
+            mine(machine)
+              .map(({ task }) =>
+                JSON.stringify([
+                  task.id,
+                  task.title,
+                  task.prompt,
+                  task.enabled,
+                  task.schedule,
+                  task.gateScript,
+                ]),
+              )
+              .toSorted()
+              .join(),
+          )
+          .join("|") || "none",
+    2_000,
+    async () => {
+      const reach: Reach[] = [];
+      for (const machine of machines) {
+        const links = await readReach(machine);
+        // It can't say whom it reaches, so nothing is certain.
+        if (links === null) return;
+        reach.push(...links);
+      }
+      const places = machines.map((machine) => ({
+        machine,
+        tasks: mine(machine).map(({ task }) => task),
+        known: seenOn(thread.id, machine).routines ?? [],
+      }));
+      const now = new Map(
+        places.map(({ machine, tasks }) => [machine, new Set<string>(tasks.map(({ id }) => id))]),
+      );
+      for (const change of planRoutines(places, routineOrder(machines, reach), reach)) {
+        const body = bodies.find((entry) => entry.environmentId === change.machine)!;
+        if (change.kind === "write") {
+          if (await copyRoutine(body, change.task, change.gate, change.isNew))
+            now.get(change.machine)!.add(change.task.id);
+        } else {
+          const routine = mine(change.machine).find(({ task }) => task.id === change.id);
+          if (routine && (await deleteRoutine(routine)))
+            now.get(change.machine)!.delete(change.id);
+        }
+      }
+      for (const [machine, ids] of now) saw(thread.id, machine, { routines: [...ids] });
+    },
+  );
+  return null;
+}
+
+/** Follows a captain to the next machine when the one the user is looking at goes away. */
+function WakeUps(props: {
+  readonly captains: ReadonlyArray<Captain>;
+  readonly routeThreadKey: string | null;
+  readonly onOpen: (ref: ScopedThreadRef) => void;
+}) {
+  const { environments } = useEnvironments();
+  const isUp = useIsUp();
+  const { ask } = useCaptainActions();
+  const labelOf = (id: EnvironmentId) =>
+    environments.find((entry) => entry.environmentId === id)?.label ?? "its machine";
+  const before = useRef(new Map<string, Thread>());
+  useEffect(() => {
+    for (const captain of props.captains) {
+      const was = before.current.get(captain.key);
+      before.current.set(captain.key, captain.thread);
+      if (!was || threadKeyOf(was) === threadKeyOf(captain.thread) || isUp(was.environmentId))
+        continue;
+      const { thread } = captain;
+      const isOpen = isCaptainAt(captain, props.routeThreadKey);
+      const hasDraft =
+        isOpen &&
+        Boolean(readComposerDraftPrompt(scopeThreadRef(was.environmentId, was.id))?.trim());
+      const go = () => props.onOpen(scopeThreadRef(thread.environmentId, thread.id));
+      if (isOpen && !hasDraft) go();
+      const wasBusy = threadPresence(was, undefined) === "working";
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: `${thread.title} is on ${labelOf(thread.environmentId)} now`,
+          description: wasBusy
+            ? `${labelOf(was.environmentId)} went away in the middle of something.`
+            : `${labelOf(was.environmentId)} went away.`,
+          ...(wasBusy
+            ? {
+                actionProps: {
+                  children: "Carry on there",
+                  onClick: () => {
+                    go();
+                    void ask(
+                      captain,
+                      `${labelOf(was.environmentId)} went away while you were working. Read ${RECENT_FILE}, then carry on from there.`,
+                    );
+                  },
+                },
+              }
+            : isOpen && !hasDraft
+              ? {}
+              : { actionProps: { children: "Open", onClick: go } }),
+        }),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of machine matters.
+  }, [props.captains.map((captain) => threadKeyOf(captain.thread)).join()]);
+  return null;
+}
+
+/** Moves new captains in on their other machines once they have hatched. */
+function MovesIn({ captains }: { readonly captains: ReadonlyArray<Captain> }) {
+  const wanted = useMovesIn((state) => state.wanted);
+  const { spread } = useCaptainActions();
+  const busy = useRef(new Set<string>());
+  useEffect(() => {
+    for (const captain of captains) {
+      const homes = wanted[captain.key];
+      if (
+        !homes ||
+        busy.current.has(captain.key) ||
+        captain.look.name === EGG_FACE ||
+        threadPresence(captain.thread, undefined) === "working"
+      )
+        continue;
+      busy.current.add(captain.key);
+      void spread(captain, homes).then(() => {
+        wantHomes(captain.key, null);
+        busy.current.delete(captain.key);
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `spread` is new on every render.
+  }, [captains, wanted]);
+  return null;
+}

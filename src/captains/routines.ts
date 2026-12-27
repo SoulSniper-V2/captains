@@ -11,6 +11,7 @@ import { AsyncResult } from "effect/reactivity";
 
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { serverEnvironment } from "../../state/server";
+import { ownGate, withoutCopies } from "./everywhere";
 import { readWatch, type Watch } from "./watches";
 
 export type Cadence = "minutes" | "hourly" | "daily" | "weekdays" | "weekly" | "webhook";
@@ -101,8 +102,9 @@ const cadenceOf = (schedule: ScheduledTaskSchedule): Partial<RoutineDraft> | nul
 /** A saved routine as the form shows it. Null when only T3 Code's own page can show all of it. */
 export function draftOf(task: ScheduledTask): RoutineDraft | null {
   const cadence = cadenceOf(task.schedule);
-  const saved = readWatch(task.gateScript);
-  if (cadence === null || (task.gateScript !== undefined && saved === null)) return null;
+  const gate = ownGate(task.gateScript);
+  const saved = readWatch(gate ?? undefined);
+  if (cadence === null || (gate !== null && saved === null)) return null;
   // The form says that routines remember, and this one starts fresh each time.
   if (scheduledTaskThreadMode(task) === "fresh_session") return null;
   return {
@@ -126,20 +128,40 @@ const routinesAtom = environmentAtomList("captains-routines", (environmentId) =>
   serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
 );
 
-/** Live scheduled tasks on every given machine, whoever made them. */
-export function useRoutines(environmentIds: ReadonlyArray<EnvironmentId>): ReadonlyArray<Routine> {
+/** By machine. One that has not answered yet is missing, which is not the same as empty. */
+export function useLoadedRoutines(
+  environmentIds: ReadonlyArray<EnvironmentId>,
+): ReadonlyMap<EnvironmentId, ReadonlyArray<Routine>> {
   const results = useAtomValue(routinesAtom(environmentIdsKey(environmentIds)));
-  return environmentIds.flatMap((environmentId, index) => {
-    const result = results[index];
-    const data = result === undefined ? null : AsyncResult.getOrElse(result, () => null);
-    return (data?.tasks ?? []).map((task) => ({ environmentId, task, timeZone: data?.timeZone }));
-  });
+  return new Map(
+    environmentIds.flatMap((environmentId, index) => {
+      const result = results[index];
+      const data = result === undefined ? null : AsyncResult.getOrElse(result, () => null);
+      return data === null
+        ? []
+        : [
+            [
+              environmentId,
+              data.tasks.map((task) => ({ environmentId, task, timeZone: data.timeZone })),
+            ] as const,
+          ];
+    }),
+  );
 }
 
-export const routinesOf = (routines: ReadonlyArray<Routine>, thread: EnvironmentThreadShell) =>
-  routines.filter(
-    ({ environmentId, task }) =>
-      environmentId === thread.environmentId && task.threadId === thread.id,
+/** Live scheduled tasks on every given machine, whoever made them. */
+export const useRoutines = (
+  environmentIds: ReadonlyArray<EnvironmentId>,
+): ReadonlyArray<Routine> =>
+  // A captain on several machines has its routines on each, and only one of them runs.
+  withoutCopies([...useLoadedRoutines(environmentIds).values()].flat());
+
+export const routinesOf = (
+  routines: ReadonlyArray<Routine>,
+  bodies: ReadonlyArray<Pick<EnvironmentThreadShell, "environmentId" | "id">>,
+) =>
+  routines.filter(({ environmentId, task }) =>
+    bodies.some((body) => body.environmentId === environmentId && body.id === task.threadId),
   );
 
 export const isLive = (task: ScheduledTask) => task.enabled && task.blockedByPolicy === undefined;

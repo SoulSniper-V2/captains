@@ -31,8 +31,6 @@ import {
   useEffect,
   useState,
 } from "react";
-import { create } from "zustand";
-
 import { requestConfirmDialog } from "../../confirmDialog";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -54,11 +52,18 @@ import { CalendarView } from "./CalendarView";
 import { CaptainAura } from "./CaptainAura";
 import { CaptainCard, moodOf, nextRunLabel, PresenceBadge } from "./CaptainCard";
 import { CaptainDialog, SectionDialog } from "./CaptainDialog";
+import { FaceLoader } from "./facesStore";
+import { HatchDialog } from "./HatchDialog";
+import { Homes } from "./Homes";
+import { MemoryDialog } from "./MemoryDialog";
+import { EverywhereSync } from "./EverywhereSync";
+import { closeRequest, open, type Request, useCaptainList, useRequest } from "./requests";
 import {
   activityOf,
   type Captain,
   captainGroup,
   type CaptainLook,
+  isCaptainAt,
   openThreads,
   placeBefore,
   type Section,
@@ -72,7 +77,7 @@ import {
   WORKING_KEY,
 } from "./captains.logic";
 import { APPS_ROW, CustomizePanel, ROW_STYLES, SORTS, VIEWS } from "./CustomizePanel";
-import { PixelAvatar } from "./PixelAvatar";
+import { EGG_LOOK, PixelAvatar } from "./PixelAvatar";
 import { nextRun, routinesOf, useRoutines } from "./routines";
 import { RoutinesDialog } from "./RoutinesDialog";
 import {
@@ -90,21 +95,6 @@ import { useCaptainActions } from "./useCaptainActions";
 
 type Thread = EnvironmentThreadShell;
 
-type Request =
-  | { readonly kind: "captain"; readonly captain: Captain | null; readonly section: string | null }
-  | { readonly kind: "promote"; readonly thread: Thread }
-  | { readonly kind: "ask"; readonly captain: Captain | null }
-  | { readonly kind: "routines"; readonly captain: Captain }
-  | { readonly kind: "apps" }
-  | {
-      readonly kind: "section";
-      readonly edit: Section | null;
-      readonly move: ReadonlyArray<Thread>;
-      readonly captain: Captain | null;
-    };
-
-const useRequest = create<{ request: Request | null }>(() => ({ request: null }));
-const open = (request: Request) => useRequest.setState({ request });
 const newSection = (move: ReadonlyArray<Thread>, captain: Captain | null = null) =>
   open({ kind: "section", edit: null, move, captain });
 export const openNewSection = (move: ReadonlyArray<Thread>) => newSection(move);
@@ -184,6 +174,9 @@ export function SidebarNav(props: {
     </nav>
   );
 }
+
+const CLOUD_REQUEST =
+  "Get yourself a cloud machine on Instabox and move in there too. Tell me the size and the price first and wait for my yes. Your captains skill says how.";
 
 const LOGOS_SHOWN = 4;
 
@@ -301,7 +294,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
   const request = useRequest((state) => state.request);
   const dragItem = useSidebarDrag((state) => state.item);
   const target = useSidebarDrag((state) => state.target);
-  const close = () => useRequest.setState({ request: null });
+  const close = closeRequest;
   // A tile's card opens beside the sidebar. Beside the tile, it would cover the next one.
   const [cardOffset, setCardOffset] = useState(4);
 
@@ -317,6 +310,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     ]);
   const sectionNames = sections.map((section) => section.name);
   const sectionNamed = (key: string) => sections.find((section) => section.key === key) ?? null;
+  useEffect(() => useCaptainList.setState({ captains }));
   const captainWith = (key: string) => captains.find((captain) => captain.key === key) ?? null;
   const iconOf = (section: Section): ThreadGroup["icon"] => {
     const chosen = prefsOf(section.key).icon;
@@ -351,12 +345,39 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [hasCaptains]);
 
+  /** Asks the captain itself to get a machine in the cloud. */
+  const askForCloud = async (captain: Captain) => {
+    const confirmed = await requestConfirmDialog(
+      `Ask ${captain.thread.title} to set up a cloud machine on Instabox? It tells you the price first.`,
+    );
+    if (confirmed && (await actions.ask(captain, CLOUD_REQUEST))) props.onOpen(refOf(captain.thread));
+  };
   const captainMenu = async (event: MouseEvent, captain: Captain) => {
     const { thread } = captain;
+    const homes = captain.bodies.map((body) => body.environmentId);
+    const machines = props.environments.filter(
+      ({ environmentId }) =>
+        homes.includes(environmentId) || props.connectedEnvironmentIds.includes(environmentId),
+    );
     const picked = await showMenu<string>(event, [
       { id: "ask", label: "Send a message…" },
       { id: "edit", label: "Edit captain…" },
       { id: "routines", label: "Routines…" },
+      { id: "memory", label: "What it remembers…" },
+      {
+        id: "lives",
+        label: "Lives on",
+        children: [
+          ...machines.map(({ environmentId, label }) => ({
+            id: `home:${environmentId}`,
+            label,
+            checked: homes.includes(environmentId),
+            // It has to live somewhere.
+            disabled: homes.length === 1 && homes.includes(environmentId),
+          })),
+          { id: "cloud", label: "A new cloud machine…", separatorBefore: true },
+        ],
+      },
       { id: "new-thread", label: "New thread under this captain" },
       {
         id: "move",
@@ -385,6 +406,21 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     if (picked === "ask") open({ kind: "ask", captain });
     else if (picked === "edit") open({ kind: "captain", captain, section: null });
     else if (picked === "routines") open({ kind: "routines", captain });
+    else if (picked === "memory") open({ kind: "memory", captain });
+    else if (picked === "cloud") void askForCloud(captain);
+    else if (picked.startsWith("home:")) {
+      const home = machines.find((entry) => picked === `home:${entry.environmentId}`);
+      if (!home) return;
+      const body = captain.bodies.find((entry) => entry.environmentId === home.environmentId);
+      if (body) return void actions.moveOut(captain, body);
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: `${thread.title} is moving in on ${home.label}`,
+        }),
+      );
+      void actions.spread(captain, [home.environmentId]);
+    }
     else if (picked === "new-thread")
       props.onNewThread(
         scopeProjectRef(thread.environmentId, thread.projectId),
@@ -398,7 +434,9 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
           ? `Archive ${thread.title}? Its open threads stay in a section named ${thread.title}.`
           : `Archive ${thread.title}?`,
       );
-      if (confirmed) props.onArchive(refOf(thread));
+      if (!confirmed) return;
+      await actions.putAway(captain);
+      props.onArchive(refOf(thread));
     } else
       void actions.placeCaptain(captain, {
         tile: picked === "tile",
@@ -467,7 +505,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
       { id: "remove", label: "Remove section", destructive: true, separatorBefore: true },
     ]);
     if (picked === null) return;
-    if (picked === "captain") open({ kind: "captain", captain: null, section: section.name });
+    if (picked === "captain") open({ kind: "hatch", section: section.name });
     else if (picked === "thread") newThreadIn(section);
     else if (picked === "edit") open({ kind: "section", edit: section, move: [], captain: null });
     else if (picked.startsWith("rows:"))
@@ -643,7 +681,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
       presence={captainPresence(captain)}
       presenceOf={presenceOf}
       machine={machineOf(captain.thread.environmentId)}
-      nextRun={nextRun(routinesOf(routines, captain.thread))}
+      nextRun={nextRun(routinesOf(routines, captain.bodies))}
       now={now}
     />
   );
@@ -702,10 +740,10 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
   const isTiny = options.captains === "tiny";
   const captainRow = (captain: Captain) => {
     const { thread } = captain;
-    const isActive = captain.key === routeThreadKey;
+    const isActive = isCaptainAt(captain, routeThreadKey);
     const isExpanded = arranged.showsCrew(captain);
-    const next = nextRun(routinesOf(routines, thread));
-    const jump = props.jumpLabels?.get(captain.key);
+    const next = nextRun(routinesOf(routines, captain.bodies));
+    const jump = props.jumpLabels?.get(threadKeyOf(thread));
     return (
       <div
         key={captain.key}
@@ -771,6 +809,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
               {jump ?? <RelativeTimeLabel timestamp={activityOf(thread)} />}
             </span>
             <span className="flex h-4 items-center gap-1.5">
+              <Homes captain={captain} />
               {next && !isTiny ? (
                 <span
                   className={cn(TIME_CLASS, "flex items-center gap-1 text-2xs")}
@@ -791,9 +830,9 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
 
   const captainTile = (captain: Captain) => {
     const { thread } = captain;
-    const isActive = captain.key === routeThreadKey;
+    const isActive = isCaptainAt(captain, routeThreadKey);
     const presence = captainPresence(captain);
-    const jump = props.jumpLabels?.get(captain.key);
+    const jump = props.jumpLabels?.get(threadKeyOf(thread));
     return (
       <div
         key={captain.key}
@@ -874,6 +913,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
             </span>
           )}
         </ThreadHoverCardTrigger>
+        <Homes captain={captain} className="pointer-events-none absolute start-1.5 top-1.5" />
         {captain.workers.length > 0 && !isTiny ? (
           <span className="absolute end-1 top-1">{crewToggle(captain)}</span>
         ) : null}
@@ -996,7 +1036,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
   /** The captain whose chat is open, or the one that runs the open thread. */
   const nearestCaptain = captains.find(
     (captain) =>
-      captain.key === routeThreadKey ||
+      isCaptainAt(captain, routeThreadKey) ||
       captain.workers.some((worker) => threadKeyOf(worker) === routeThreadKey),
   );
   // Outside the lists: a thread's menu can open these from search or a view too.
@@ -1036,7 +1076,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
           statusOf={statusLine}
           onSend={async (captain, text) => {
             const sent = await actions.ask(captain, text);
-            if (sent && captain.key !== routeThreadKey)
+            if (sent && !isCaptainAt(captain, routeThreadKey))
               toastManager.add(
                 stackedThreadToast({
                   type: "success",
@@ -1056,7 +1096,33 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
         <RoutinesDialog captain={request.captain} onClose={close} />
       ) : null}
       {request?.kind === "apps" ? <AppsDialog captains={captains} onClose={close} /> : null}
+      {request?.kind === "hatch" ? (
+        <HatchDialog
+          section={request.section}
+          tileCount={tiles.length}
+          initialEnvironmentId={props.primaryEnvironmentId}
+          onSetUp={() => open({ kind: "captain", captain: null, section: request.section })}
+          onClose={close}
+          onCreated={captainDialogProps.onCreated}
+        />
+      ) : null}
+      {request?.kind === "memory" ? (
+        <MemoryDialog
+          key={request.captain.key}
+          captain={request.captain}
+          onAsk={() => open({ kind: "ask", captain: request.captain })}
+          onClose={close}
+        />
+      ) : null}
       <AppGrants threads={props.threads} />
+      <EverywhereSync
+        captains={captains}
+        routeThreadKey={routeThreadKey}
+        onOpen={props.onOpen}
+      />
+      {captains.map((captain) => (
+        <FaceLoader key={captain.key} captain={captain} />
+      ))}
       {request?.kind === "section" ? (
         <SectionDialog
           current={
@@ -1071,6 +1137,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     </>
   );
 
+  // Hidden lists still watch the machines, so a captain moves on while the user searches.
   if (!props.showLists) return dialogs;
   if (props.view === "calendar")
     return (
@@ -1100,7 +1167,9 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
       <>
         <ul className="flex flex-col gap-px pt-2">
           {shown.map((thread) => {
-            const captain = captainWith(threadKeyOf(thread));
+            const captain = captains.find((entry) => isCaptainAt(entry, threadKeyOf(thread)));
+            // Asleep on this machine. It shows once, where it is awake.
+            if (captain && captain.thread.environmentId !== thread.environmentId) return null;
             return captain ? (
               <li key={captain.key} className="list-none">
                 {captainRow({ ...captain, workers: [] })}
@@ -1149,7 +1218,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
                   <PlusIcon className="size-4.5" />
                 </MenuTrigger>
                 <MenuPopup align="end">
-                  <MenuItem onClick={() => open({ kind: "captain", captain: null, section: null })}>
+                  <MenuItem onClick={() => open({ kind: "hatch", section: null })}>
                     New captain…
                   </MenuItem>
                   <MenuItem onClick={() => newSection([])}>New section…</MenuItem>
@@ -1174,22 +1243,22 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
         {captains.length === 0 ? (
           <button
             type="button"
-            onClick={() => open({ kind: "captain", captain: null, section: null })}
+            onClick={() => open({ kind: "hatch", section: null })}
             className={cn(
               ROW_CLASS,
               "gap-3 border-sidebar-border border-dashed px-3 py-3 text-sidebar-muted-foreground text-xs",
             )}
           >
             <PixelAvatar
-              look={{ name: "hard-hat", color: "violet" }}
+              look={EGG_LOOK}
               mood={options.motion ? "awake" : undefined}
               className="size-9"
             />
             <span>
               <span className="block font-medium text-sidebar-foreground text-sm">
-                Create your first captain
+                Hatch your first captain
               </span>
-              An agent that owns one job and runs its own threads
+              An agent that owns one job and never forgets it
             </span>
           </button>
         ) : null}

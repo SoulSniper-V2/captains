@@ -23,6 +23,8 @@ export interface WantedAccess {
   readonly on: boolean;
   /** Also tell the captain. One that starts with apps reads about them in its brief. */
   readonly tell: boolean;
+  /** What to say instead of waiting for the user, such as to go on with what needed an app. */
+  readonly then?: string | undefined;
 }
 
 interface AppsState {

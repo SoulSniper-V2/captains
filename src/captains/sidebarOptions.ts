@@ -6,6 +6,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import {
   arrangeSidebar,
   type Captain,
+  isCaptainAt,
   isCrewOpen,
   type SidebarPartition,
   threadKeyOf,
@@ -106,7 +107,7 @@ export function useSidebarArrangement(partition: SidebarPartition, routeThreadKe
   const crewChoices = { opened: expanded, closed };
   const opensItself = (captain: Captain) =>
     options.crews ||
-    captain.key === routeThreadKey ||
+    isCaptainAt(captain, routeThreadKey) ||
     captain.workers.some((worker) => threadKeyOf(worker) === routeThreadKey);
   const showsCrew = (captain: Captain) =>
     captain.workers.length > 0 && isCrewOpen(crewChoices, captain.key, opensItself(captain));

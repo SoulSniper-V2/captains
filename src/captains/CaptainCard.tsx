@@ -13,6 +13,7 @@ import {
   previewText,
   threadKeyOf,
 } from "./captains.logic";
+import { Homes } from "./Homes";
 import { type Mood, PixelAvatar } from "./PixelAvatar";
 
 type Thread = EnvironmentThreadShell;
@@ -138,7 +139,15 @@ export function CaptainCard(props: {
               `Next run ${nextRunLabel(props.nextRun, props.now)}`,
             )
           : null}
-        {props.machine ? fact(<LaptopIcon className="size-3" />, props.machine) : null}
+        {props.machine
+          ? fact(
+              <LaptopIcon className="size-3" />,
+              <span className="flex flex-wrap items-center gap-x-1.5">
+                {props.machine}
+                <Homes captain={captain} />
+              </span>,
+            )
+          : null}
       </div>
       {crew.length > 0 ? (
         <div className="grid gap-1 border-border/60 border-t pt-2">
