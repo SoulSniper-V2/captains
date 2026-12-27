@@ -35,6 +35,9 @@ export const VIEWS = [
   { value: "calendar", label: "Calendar" },
 ] as const;
 
+/** Not a view: it opens a dialog. It can be hidden like one. */
+export const APPS_ROW = { value: "apps", label: "Apps" } as const;
+
 function Choice<T extends string>(props: {
   label: string;
   value: T;
@@ -156,7 +159,7 @@ export function CustomizePanel(props: {
           </div>
           {divider}
           <div className="grid gap-2.5">
-            {VIEWS.map(({ value, label }) => (
+            {[...VIEWS, APPS_ROW].map(({ value, label }) => (
               <Toggle
                 key={value}
                 label={`Show ${label}`}

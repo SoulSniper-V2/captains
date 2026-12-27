@@ -36,6 +36,7 @@ import {
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { cn } from "~/lib/utils";
 import { captainDefaultModel } from "./defaultModel";
@@ -48,7 +49,16 @@ import {
   sectionKeyOf,
 } from "./captains.logic";
 import { PixelAvatar, spriteFor } from "./PixelAvatar";
-import { isRoutineValid, RoutineFields, useScheduleLabel } from "./RoutineFields";
+import { AppsNeeded } from "./AppsDialog";
+import { useApps } from "./appsStore";
+import { draftFor } from "./recipes";
+import {
+  appsForPrompt,
+  isRoutineValid,
+  RoutineFields,
+  useCanWatch,
+  useScheduleLabel,
+} from "./RoutineFields";
 import { DEFAULT_ROUTINE, type RoutineDraft, routineSchedule } from "./routines";
 import { LOOK_COLORS, SPRITES } from "./sprites";
 import { type Starter, STARTERS } from "./starters";
@@ -142,7 +152,13 @@ export function CaptainDialog(props: {
   const [role, setRole] = useState(captain?.role ?? "");
   const [job, setJob] = useState("");
   const [look, setLook] = useState<CaptainLook>(() => captain?.look ?? randomLook());
-  const [routine, setRoutine] = useState<RoutineDraft | null>(null);
+  const [chosenRoutine, setRoutine] = useState<RoutineDraft | null>(null);
+  /** What the user chose about apps. Until then, the job and the routine decide. */
+  const [appsChoice, setAppsChoice] = useState<boolean | null>(null);
+  const hasKey = useApps((state) => state.key !== null);
+  const canWatch = useCanWatch(environment?.environmentId);
+  // Again for each machine, because the one picked later may not be able to watch.
+  const routine = chosenRoutine && draftFor(chosenRoutine, canWatch);
   const labelOf = useScheduleLabel();
   const initialSection = captain ? captain.section : props.section;
   const [place, setPlace] = useState(
@@ -194,7 +210,14 @@ export function CaptainDialog(props: {
     setLook(starter.look);
     setJob(starter.job);
     setRoutine(starter.routine);
+    setAppsChoice(null);
   };
+  const routineApps = routine ? appsForPrompt(routine.prompt) : [];
+  /** Apps the job needs that the routine's own fields don't already show. */
+  const appsLeft = (STARTERS.find((starter) => starter.job === job)?.apps ?? []).filter(
+    (slug) => !routineApps.includes(slug),
+  );
+  const usesApps = hasKey && (appsChoice ?? routineApps.length + appsLeft.length > 0);
 
   const cleanName = cleanLabel(name, 80);
   const ready =
@@ -254,6 +277,7 @@ export function CaptainDialog(props: {
       machine: environment.label,
       project,
       modelSelection: selection,
+      apps: usesApps,
       routine: routine && { draft: routine, label: labelOf(routineSchedule(routine)) },
       runtimeMode:
         clampManagedRuntimeMode(policy, settings.defaultRuntimeMode) ?? settings.defaultRuntimeMode,
@@ -455,11 +479,31 @@ export function CaptainDialog(props: {
                     <RoutineFields
                       id="captain-routine"
                       none
+                      inProject={project !== null}
+                      canWatch={canWatch}
                       value={routine}
                       fallback={DEFAULT_ROUTINE}
                       onChange={setRoutine}
                     />
                   </Field>
+                  {hasKey ? (
+                    <div className="grid gap-1.5">
+                      <div className="flex items-center gap-3">
+                        <Label htmlFor="captain-apps" className="flex-1">
+                          Can use my connected apps
+                        </Label>
+                        <Switch
+                          id="captain-apps"
+                          size="sm"
+                          checked={usesApps}
+                          onCheckedChange={setAppsChoice}
+                        />
+                      </div>
+                      {usesApps ? <AppsNeeded slugs={appsLeft} /> : null}
+                    </div>
+                  ) : (
+                    <AppsNeeded slugs={appsLeft} />
+                  )}
                 </>
               ) : null}
               {captain && canMoveThreadWorkspace(captain.thread) ? (

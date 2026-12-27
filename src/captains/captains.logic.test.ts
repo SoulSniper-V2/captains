@@ -128,6 +128,7 @@ describe("captains", () => {
       machine: "Mac",
       project: null,
       routine: null,
+      apps: false,
     });
     expect(brief).toContain(JSON.stringify(captainGroup(threadId, traits)));
     expect(brief).toContain(SPRITES.map(({ icon }) => icon).join(", "));
@@ -141,6 +142,7 @@ describe("captains", () => {
       machine: "Mac",
       project: null,
       routine: null,
+      apps: false,
     });
     expect(brief).toContain("send the result to thread cap-7 ");
   });
