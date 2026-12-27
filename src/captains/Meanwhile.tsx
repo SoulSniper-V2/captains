@@ -83,9 +83,12 @@ function Gap(
           <p
             key={entry.at}
             dir="auto"
-            className="ms-auto max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-message/70 px-3 py-2 text-message-foreground text-sm"
+            className="ms-auto max-w-[80%] rounded-2xl bg-message/70 px-3 py-2 text-message-foreground text-sm"
           >
-            {entry.text}
+            {/* A routine's prompt can be long, and was not what they talked about. */}
+            <span className="line-clamp-2 whitespace-pre-wrap break-words" title={entry.text}>
+              {entry.text}
+            </span>
           </p>
         ) : (
           <div key={entry.at} inert={!isLast} className={isLast ? undefined : "opacity-75"}>
