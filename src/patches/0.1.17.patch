@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index a1431069fb..63537875cd 100644
+index a143106..6353787 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
 @@ -33,7 +33,7 @@ import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "..
@@ -52,7 +52,7 @@ index a1431069fb..63537875cd 100644
              />
            }
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 00df0acc59..a17baeefe3 100644
+index 00df0ac..cc08bcf 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -80,7 +80,6 @@ import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/th
@@ -81,7 +81,7 @@ index 00df0acc59..a17baeefe3 100644
    canMarkLatestRunUnread,
    joinMenuGroups,
    isThreadTriageAction,
-@@ -254,13 +254,33 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+@@ -254,13 +254,34 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
  import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
  import { Button } from "./ui/button";
  import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebarMobile } from "./ui/sidebar";
@@ -101,6 +101,7 @@ index 00df0acc59..a17baeefe3 100644
 +} from "./captains/CaptainSidebar";
 +import { partitionSidebar, sectionKeyOf, sectionNameOf } from "./captains/captains.logic";
 +import { ListedThreadRow, type ListedRowProps } from "./captains/ListedThreadRow";
++import { useIsUp } from "./captains/machines";
 +import { useWithPendingMoves } from "./captains/pendingMoves";
 +import {
 +  DROP,
@@ -121,7 +122,7 @@ index 00df0acc59..a17baeefe3 100644
  import {
    outlineGroupId,
    outlineSection,
-@@ -284,7 +304,6 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
+@@ -284,7 +305,6 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
  import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
  import {
    SidebarSearchResultRow,
@@ -129,7 +130,7 @@ index 00df0acc59..a17baeefe3 100644
    type SidebarProviderEntry,
    type SidebarSweepAction,
  } from "./sidebar/SidebarThreadRow";
-@@ -362,7 +381,41 @@ export const sidebarProviderEntriesAtom = Atom.make((get) => {
+@@ -362,7 +382,41 @@ export const sidebarProviderEntriesAtom = Atom.make((get) => {
  }).pipe(Atom.withLabel("sidebar-provider-entries"));
  
  // Most sidebar renders, such as each environment's reconnect, leave a row's props unchanged.
@@ -172,7 +173,7 @@ index 00df0acc59..a17baeefe3 100644
  
  // Rows call the strategy only while dragging, so between drags one fixed strategy keeps them still.
  const IDLE_SORTING_STRATEGY = () => null;
-@@ -445,6 +498,7 @@ interface SidebarThreadPartitionInput {
+@@ -445,6 +499,7 @@ interface SidebarThreadPartitionInput {
    readonly clockKey: string;
  }
  
@@ -180,7 +181,7 @@ index 00df0acc59..a17baeefe3 100644
  const EMPTY_ORDER_KEYS: ReadonlyMap<string, string | null> = new Map();
  const EMPTY_REORDERABLE_KEYS: ReadonlySet<string> = new Set();
  
-@@ -550,9 +604,8 @@ function useSidebarThreads(input: {
+@@ -550,9 +605,8 @@ function useSidebarThreads(input: {
      keepEmptyFolders: keepEmpty,
    } = input;
    const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
@@ -192,7 +193,7 @@ index 00df0acc59..a17baeefe3 100644
    const inboxReturnsVersion = useSyncExternalStore(
      inboxReturns.subscribe,
      inboxReturns.getSnapshot,
-@@ -1239,18 +1292,46 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1239,18 +1293,47 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        ? allThreads
        : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
    const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
@@ -219,6 +220,7 @@ index 00df0acc59..a17baeefe3 100644
 +    inScope: (thread) =>
 +      chosenScopeProjectKeys === null ||
 +      chosenScopeProjectKeys.has(`${thread.environmentId}:${thread.projectId}`),
++    isUp: useIsUp(),
 +  });
 +  const chatThreads =
 +    sidebarPartition.held.length === 0
@@ -241,7 +243,7 @@ index 00df0acc59..a17baeefe3 100644
    // The open draft's first send names its thread in place; a finalized draft reached by
    // navigation resolves through its redirect instead, and still reveals.
    const routeKeyInPlace = routeDraftThread?.promotedTo != null;
-@@ -1279,7 +1360,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1279,7 +1362,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      // An unsent draft's key names no thread, so it never scans the list.
      findThread: (key) =>
        key === routeRowThreadKey
@@ -250,7 +252,7 @@ index 00df0acc59..a17baeefe3 100644
          : undefined,
    });
    const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
-@@ -1462,7 +1543,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1462,7 +1545,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      inboxReturnAt,
      workingShelfEnabled,
      snoozeNow,
@@ -259,7 +261,7 @@ index 00df0acc59..a17baeefe3 100644
      settledVisibleCount,
      settledCount,
      olderSettledShelf,
-@@ -1494,7 +1575,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1494,7 +1577,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      serverConfigs,
      connectedEnvironmentIds,
      optimisticDrop,
@@ -268,7 +270,7 @@ index 00df0acc59..a17baeefe3 100644
      delegatedUnderParent,
      routeRowThreadKey,
      departingThreadKey,
-@@ -1508,6 +1589,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1508,6 +1591,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
    });
  
@@ -280,7 +282,7 @@ index 00df0acc59..a17baeefe3 100644
    const setThreadGroups = useSetThreadGroups();
    const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
      useSidebarOutlines({
-@@ -1631,9 +1717,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1631,9 +1719,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      setSearchHighlightKey(searchResultKeys[index] ?? null);
    };
  
@@ -303,7 +305,7 @@ index 00df0acc59..a17baeefe3 100644
    const settledThreadKeysRef = useRef(settledThreadKeys);
    const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
  
-@@ -1647,7 +1744,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1647,7 +1746,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    // Search hides them, so they drop out while it is open.
    const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
    const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
@@ -312,7 +314,7 @@ index 00df0acc59..a17baeefe3 100644
    const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
    const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
  
-@@ -2058,6 +2155,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2058,6 +2157,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      const scroll = dragScrollRef.current;
      dragScrollRef.current = null;
      endThreadContextDrag();
@@ -320,7 +322,7 @@ index 00df0acc59..a17baeefe3 100644
      showFolderMoveTarget(null);
      if (started) {
        listMotionRef.current?.release(scroll && !scroll.outside ? scroll.labelHeight : 0);
-@@ -2097,6 +2195,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2097,6 +2197,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        return ref ? [ref] : [];
      });
    };
@@ -346,7 +348,7 @@ index 00df0acc59..a17baeefe3 100644
    // The folder a lone thread would move to, opened in the menu's "Move to project" dialog.
    const resolveFolderMove = (point: { x: number; y: number }) => {
      const key = contextDragKeyRef.current;
-@@ -2141,6 +2258,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2141,6 +2260,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      if (scroll.viewport.scrollTop !== scroll.top) scroll.viewport.scrollTop = scroll.top;
    };
    const moveThreadContextDrag = (point: { x: number; y: number }) => {
@@ -354,7 +356,7 @@ index 00df0acc59..a17baeefe3 100644
      // Search results cannot reorder, so their context preview starts inside the list.
      const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
      const scroll = dragScrollRef.current;
-@@ -2182,6 +2300,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2182,6 +2302,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      return true;
    };
    const dropThreadContextDrag = (point: { x: number; y: number }) => {
@@ -363,11 +365,13 @@ index 00df0acc59..a17baeefe3 100644
      const folderMove = resolveFolderMove(point);
      if (folderMove) {
        const { thread, projectId } = folderMove;
-@@ -2208,14 +2328,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2208,14 +2330,39 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    };
    const dndSensors = useSensors(useSensor(SidebarPointerSensor, pointerSensorOptions));
    const sectionByThreadKeyRef = useRef(sectionByThreadKey);
-+  const captainKeys = new Set(sidebarPartition.captains.map((captain) => captain.key));
++  const captainKeys = new Set(
++    sidebarPartition.captains.flatMap((captain) => captain.bodies.map(threadShellKey)),
++  );
 +  const captainKeysRef = useRef<ReadonlySet<string>>(captainKeys);
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed list data to refs read by stable drag and sweep callbacks
    useLayoutEffect(() => {
@@ -403,7 +407,7 @@ index 00df0acc59..a17baeefe3 100644
    });
    const startActionSweep = useStableCallback(
      (threadRef: ScopedThreadRef, action: SidebarSweepAction, event: PointerEvent) => {
-@@ -2450,7 +2593,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2450,7 +2597,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
    // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
    const canShowEmptyState =
@@ -412,7 +416,7 @@ index 00df0acc59..a17baeefe3 100644
      draftIds.length === 0 &&
      !hasProjectFolders &&
      pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
-@@ -2987,6 +3130,64 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2987,6 +3134,64 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      }
    };
  
@@ -477,7 +481,7 @@ index 00df0acc59..a17baeefe3 100644
    const handleMultiSelectContextMenu = useStableCallback(
      async (position: { x: number; y: number }, source: ContextMenuSource) => {
        const api = readLocalApi();
-@@ -3046,9 +3247,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3046,9 +3251,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          selectedThreads[0]!.environmentId,
          messages,
        );
@@ -491,7 +495,7 @@ index 00df0acc59..a17baeefe3 100644
            // Same groups as the single-thread menu: status, edit and organize, remove.
            joinMenuGroups([
              [
-@@ -3103,15 +3306,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3103,15 +3310,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                      },
                    ]
                  : []),
@@ -512,7 +516,7 @@ index 00df0acc59..a17baeefe3 100644
                  : []),
              ],
              [
-@@ -3144,20 +3343,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3144,20 +3347,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        if (clicked.value === "settle" && actionTargets.length === 0) return;
        if (
          clicked.value !== "mark-unread" &&
@@ -539,7 +543,7 @@ index 00df0acc59..a17baeefe3 100644
          return;
        }
        if (clicked.value?.startsWith("snooze:")) {
-@@ -3372,58 +3566,81 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3372,58 +3570,81 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          );
          // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
          const wasPoppedOut = isThreadPoppedOut(threadRef);
@@ -667,7 +671,7 @@ index 00df0acc59..a17baeefe3 100644
          if (
            threadActionRequiresOperate(clicked.value) &&
            !checkThreadOperations([thread], isThreadTriageAction(clicked.value), messages)
-@@ -3628,7 +3845,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3628,7 +3849,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        const navigateToRowKey = (targetRowKey: string | null) => {
          if (!targetRowKey) return false;
          const targetDraftId = draftIdByRowKey.get(targetRowKey);
@@ -676,7 +680,7 @@ index 00df0acc59..a17baeefe3 100644
          if (targetDraftId === undefined && !targetThread) return false;
          event.preventDefault();
          event.stopPropagation();
-@@ -3672,7 +3889,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3672,7 +3893,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      orderedRowKeys,
      routeRowKey,
      routeThreadRef,
@@ -685,7 +689,7 @@ index 00df0acc59..a17baeefe3 100644
    ]);
  
    const showJumpHints = useThreadJumpHintsVisible(keybindings, routeThreadRef);
-@@ -3692,6 +3909,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3692,6 +3913,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      scopeGroups.length,
      projectGroups.length,
    );
@@ -698,7 +702,7 @@ index 00df0acc59..a17baeefe3 100644
    const handleNewThreadClick = (event?: ReactMouseEvent) => {
      const scopedProjectRef = resolveScopedNewThreadProjectRef({
        shiftKey: event?.shiftKey ?? false,
-@@ -3711,12 +3934,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3711,12 +3938,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      if (event?.shiftKey || canReuseCurrentProject) {
        if (isMobile) setOpenMobile(false);
        // With no current or open project, such as when every project is archived, pick one.
@@ -712,7 +716,7 @@ index 00df0acc59..a17baeefe3 100644
          if (!started) openCommandPalette({ open: "new-thread-in" });
        });
        return;
-@@ -3729,6 +3947,66 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3729,6 +3951,66 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      shortcutLabelForCommand(keybindings, "chat.new") ??
      (canReuseCurrentProject ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
    const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
@@ -779,7 +783,7 @@ index 00df0acc59..a17baeefe3 100644
    return (
      <SidebarFolderDrop>
        <SidebarChromeHeader isElectron={isElectron} />
-@@ -3759,6 +4037,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3759,6 +4041,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                if (showRecentSearches) setSearchHighlightKey(null);
              }}
            >
@@ -795,7 +799,7 @@ index 00df0acc59..a17baeefe3 100644
              <SidebarThreadHeader
                hasProjects={projects.length > 0 || excludedIds.length > 0}
                projectScope={
-@@ -3798,6 +4085,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3798,6 +4089,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          }
        >
          <SidebarGroup className="flex-1" role="presentation">
@@ -834,7 +838,7 @@ index 00df0acc59..a17baeefe3 100644
            {showRecentSearches ? (
              <>
                <ul
-@@ -3994,12 +4313,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3994,12 +4317,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                      <T>Show all projects</T>
                    </button>
                  </>
@@ -850,7 +854,7 @@ index 00df0acc59..a17baeefe3 100644
              <DndContext
                sensors={dndSensors}
                autoScroll={isContextDrag ? false : SIDEBAR_AUTO_SCROLL}
-@@ -4021,6 +4342,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4021,6 +4346,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                >
                  <ul
                    ref={attachTreeRef}
@@ -858,7 +862,7 @@ index 00df0acc59..a17baeefe3 100644
                    // Presentation flattens VoiceOver's list interaction boundary while preserving descendant
                    // controls.
                    role="presentation"
-@@ -4068,112 +4390,50 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4068,112 +4394,50 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            : isCard
                              ? "card"
                              : "slim";
@@ -1015,8 +1019,34 @@ index 00df0acc59..a17baeefe3 100644
                      };
                      const from =
                        isContextDrag || draggedOutline ? null : (dragState?.activeSection ?? null);
+diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/src/components/chat/TimelineAssistantRows.tsx
+index 83285b4..5f6705d 100644
+--- a/apps/web/src/components/chat/TimelineAssistantRows.tsx
++++ b/apps/web/src/components/chat/TimelineAssistantRows.tsx
+@@ -15,7 +15,7 @@ import {
+ import { T, useGT, useMessages } from "gt-react";
+ import { use, useState } from "react";
+ import { type ChatMessage } from "../../types";
+-import ChatMarkdown from "../ChatMarkdown";
++import ChatMarkdown from "../captains/CaptainMarkdown";
+ import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
+ import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
+ import { responseContextRecord } from "~/lib/composerContextRecords";
+diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
+index 5780791..f1f4131 100644
+--- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
++++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
+@@ -37,7 +37,7 @@ import {
+   isImageAttachment,
+   isVideoAttachment,
+ } from "../../types";
+-import ChatMarkdown from "../ChatMarkdown";
++import ChatMarkdown from "../captains/SentMarkdown";
+ import {
+   ArrowRightIcon,
+   CalendarClockIcon,
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index 28c7d064bf..8c46869550 100644
+index 28c7d06..8c46869 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
 @@ -2,7 +2,7 @@ import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } fr
@@ -1150,7 +1180,7 @@ index 28c7d064bf..8c46869550 100644
          {"Code"}
        </span>
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index ed3a4eb730..66ce1bdcf4 100644
+index ed3a4eb..66ce1bd 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -883,6 +883,8 @@ type SidebarThreadRowProps = {
