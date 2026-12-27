@@ -265,45 +265,65 @@ function WakeUps(props: {
     environments.find((entry) => entry.environmentId === id)?.label ?? "its machine";
   const before = useRef(new Map<string, Thread>());
   useEffect(() => {
-    for (const captain of props.captains) {
+    const moved = props.captains.flatMap((captain) => {
       const was = before.current.get(captain.key);
       before.current.set(captain.key, captain.thread);
-      if (!was || threadKeyOf(was) === threadKeyOf(captain.thread) || isUp(was.environmentId))
-        continue;
-      const { thread } = captain;
-      const isOpen = isCaptainAt(captain, props.routeThreadKey);
-      const hasDraft =
-        isOpen &&
-        Boolean(readComposerDraftPrompt(scopeThreadRef(was.environmentId, was.id))?.trim());
-      const go = () => props.onOpen(scopeThreadRef(thread.environmentId, thread.id));
-      if (isOpen && !hasDraft) go();
-      const wasBusy = threadPresence(was, undefined) === "working";
-      toastManager.add(
-        stackedThreadToast({
-          type: "info",
-          title: `${thread.title} is on ${labelOf(thread.environmentId)} now`,
-          description: wasBusy
-            ? `${labelOf(was.environmentId)} went away in the middle of something.`
-            : `${labelOf(was.environmentId)} went away.`,
-          ...(wasBusy
-            ? {
-                actionProps: {
-                  children: "Carry on there",
-                  onClick: () => {
-                    go();
+      return !was ||
+        threadKeyOf(was) === threadKeyOf(captain.thread) ||
+        isUp(was.environmentId)
+        ? []
+        : [{ captain, was, wasBusy: threadPresence(was, undefined) === "working" }];
+    });
+    if (moved.length === 0) return;
+    const goTo = ({ thread }: Captain) =>
+      props.onOpen(scopeThreadRef(thread.environmentId, thread.id));
+    const open = moved.find(({ captain }) => isCaptainAt(captain, props.routeThreadKey));
+    const hasDraft =
+      open !== undefined &&
+      Boolean(
+        readComposerDraftPrompt(scopeThreadRef(open.was.environmentId, open.was.id))?.trim(),
+      );
+    const isFollowed = open !== undefined && !hasDraft;
+    if (isFollowed) goTo(open.captain);
+
+    // One message, however many lived there.
+    const busy = moved.filter(({ wasBusy }) => wasBusy);
+    const from = labelOf(moved[0]!.was.environmentId);
+    const places = new Set(moved.map(({ captain }) => captain.thread.environmentId));
+    const place = places.size === 1 ? labelOf([...places][0]!) : "other machines";
+    const target = busy[0] ?? open ?? moved[0]!;
+    toastManager.add(
+      stackedThreadToast({
+        type: "info",
+        title:
+          moved.length === 1
+            ? `${moved[0]!.captain.thread.title} is on ${place} now`
+            : `${moved.length} captains are on ${place} now`,
+        description:
+          busy.length === 0
+            ? `${from} went away.`
+            : moved.length === 1
+              ? `${from} went away in the middle of something.`
+              : `${from} went away while ${new Intl.ListFormat("en").format(busy.map(({ captain }) => captain.thread.title))} worked.`,
+        ...(busy.length > 0
+          ? {
+              actionProps: {
+                children: "Carry on there",
+                onClick: () => {
+                  if (moved.length === 1) goTo(target.captain);
+                  for (const { captain, was } of busy)
                     void ask(
                       captain,
                       `${labelOf(was.environmentId)} went away while you were working. Read ${RECENT_FILE}, then carry on from there.`,
                     );
-                  },
                 },
-              }
-            : isOpen && !hasDraft
-              ? {}
-              : { actionProps: { children: "Open", onClick: go } }),
-        }),
-      );
-    }
+              },
+            }
+          : isFollowed || (moved.length > 1 && !open)
+            ? {}
+            : { actionProps: { children: "Open", onClick: () => goTo(target.captain) } }),
+      }),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of machine matters.
   }, [props.captains.map((captain) => threadKeyOf(captain.thread)).join()]);
   return null;
