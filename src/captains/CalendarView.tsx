@@ -46,7 +46,7 @@ export function CalendarView(props: {
 
   const row = (routine: Routine, at: number | null) => {
     const { environmentId, task } = routine;
-    const captain = captains.find((entry) => routinesOf([routine], entry.thread).length > 0);
+    const captain = captains.find((entry) => routinesOf([routine], entry.bodies).length > 0);
     const thread = postsToThread(task)
       ? props.threads.find(
           (entry) => entry.environmentId === environmentId && entry.id === task.threadId,

@@ -46,8 +46,10 @@ import {
   type CaptainLook,
   MAX_ROLE_LENGTH,
   MAX_SECTION_LENGTH,
+  redrawNote,
   sectionKeyOf,
 } from "./captains.logic";
+import { isDrawn } from "./faceFile";
 import { PixelAvatar, spriteFor } from "./PixelAvatar";
 import { AppsNeeded } from "./AppsDialog";
 import { useApps } from "./appsStore";
@@ -88,24 +90,28 @@ const randomLook = (): CaptainLook => ({
 
 function LookPicker(props: { look: CaptainLook; onChange: (look: CaptainLook) => void }) {
   const { look, onChange } = props;
-  const chosen = spriteFor(look.name);
+  // The face it had when this opened stays on offer, also one it drew itself.
+  const [own] = useState(look.name);
+  const chosen = isDrawn(look.name) ? null : spriteFor(look.name);
   return (
     <div className="flex items-center gap-4">
       <PixelAvatar look={look} className="size-18" />
       <div className="grid min-w-0 gap-2.5">
         <div role="group" aria-label="Character" className="flex flex-wrap gap-0.5">
-          {SPRITES.map(({ icon, label }) => (
+          {[...(isDrawn(own) ? [{ icon: own, label: "Its own" }] : []), ...SPRITES].map(
+            ({ icon, label }) => (
             <button
               key={icon}
               type="button"
               aria-label={label}
-              aria-pressed={chosen === icon}
+              aria-pressed={(chosen ?? look.name) === icon}
               onClick={() => onChange({ ...look, name: icon })}
               className="cursor-pointer rounded-md p-1 hover:bg-accent aria-pressed:bg-accent"
             >
               <PixelAvatar look={{ name: icon, color: look.color }} className="size-6" />
             </button>
-          ))}
+            ),
+          )}
         </div>
         <div role="group" aria-label="Color" className="flex flex-wrap gap-1 px-1">
           {COLORS.map(([color, hex]) => (
@@ -140,7 +146,7 @@ export function CaptainDialog(props: {
 }) {
   const { captain, promote: promoted } = props;
   const isNew = captain === null && promoted === null;
-  const { create, edit, changeProject, promote } = useCaptainActions();
+  const { ask, create, edit, changeProject, promote } = useCaptainActions();
   const environments = useEnvironments().environments.filter(
     (entry) => entry.connection.phase === "connected" && entry.serverConfig !== null,
   );
@@ -539,7 +545,18 @@ export function CaptainDialog(props: {
               </Field>
               {captain ? (
                 <p className="text-muted-foreground text-xs">
-                  To change the job itself, tell the captain in its chat.
+                  To change the job itself, tell the captain in its chat. It can also{" "}
+                  <button
+                    type="button"
+                    className="cursor-pointer underline underline-offset-2 hover:text-foreground"
+                    onClick={() => {
+                      void ask(captain, redrawNote(captain.thread.id, captain.look.name, ""));
+                      props.onClose();
+                    }}
+                  >
+                    draw itself a new face
+                  </button>
+                  .
                 </p>
               ) : isNew && environment && !settings.threadGroupsEnabled ? (
                 <p className="text-muted-foreground text-xs">

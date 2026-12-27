@@ -5,8 +5,9 @@
 #   ./install.sh 0.1.17          for a version it can't find by itself
 #   CAPTAINS_DIR=~/somewhere ./install.sh
 #
-# It writes to three places: ~/t3code-captains (the build), ~/.captains (this repo and, if you
-# don't have Vite+, a private copy of it) and ~/.t3/userdata/themes (the Moonlight theme).
+# It writes to ~/t3code-captains (the build), ~/.captains (this repo and, if you don't have Vite+, a
+# private copy of it), ~/.t3/userdata/themes (the Moonlight theme), and ~/.agents/skills/captains and
+# ~/.claude/skills/captains (how your agents use Captains).
 set -euo pipefail
 
 repo="https://github.com/SoulSniper-V2/captains.git"
@@ -108,6 +109,22 @@ newest_before() {
   done | sort -V | tail -n 1 | sed 's/-release$//'
 }
 
+# Teaches the agents on this machine how Captains works. Leaves a folder alone that isn't ours.
+add_skill() {
+  local from="$1/skills/captains" to
+  for to in "$HOME/.agents/skills/captains" "$HOME/.claude/skills/captains"; do
+    # Only for agents that are here. ~/.agents is where most of them look.
+    case "$to" in "$HOME/.claude/"*) [ -d "$HOME/.claude" ] || continue ;; esac
+    if [ -L "$to" ] || { [ -e "$to" ] && ! grep -qs '^name: captains$' "$to/SKILL.md"; }; then
+      say "Left $to alone, because it isn't from Captains."
+      continue
+    fi
+    mkdir -p "$to/scripts"
+    cp "$from/SKILL.md" "$to/SKILL.md"
+    cp "$from/scripts/cloud.sh" "$to/scripts/cloud.sh"
+  done
+}
+
 main() {
   # On a new Mac, git is a stub that only offers to install itself.
   git --version >/dev/null 2>&1 || die "Install git first. On a Mac, run: xcode-select --install"
@@ -186,6 +203,8 @@ Run this again in a day or two to catch up."
     cp "$here/theme/moonlight.png" "$here/theme/moonlight.json" "$themes/"
     say "Added the Moonlight theme."
   fi
+
+  add_skill "$here"
 
   local copied="" dist="$dir/dist"
   # T3 Code on Windows wants C:\Users\you, not /c/Users/you.

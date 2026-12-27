@@ -31,6 +31,12 @@
   opacity: 0.35;
 }
 
+/* Only ever seen moving. */
+.captain-shell-top,
+.captain-shell-bottom {
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   [data-mood="awake"] .captain-eyes {
     animation: captain-blink 6s var(--captain-delay, 0s) infinite;
@@ -46,6 +52,28 @@
 
   svg[data-mood="asleep"] {
     animation: captain-breathe 4.8s step-end infinite;
+  }
+
+  svg[data-mood="egg"] {
+    transform-origin: 50% 90%;
+    animation: captain-wobble 2.6s var(--captain-delay, 0s) infinite;
+  }
+
+  .captain-hatch {
+    animation: captain-hatch 0.5s steps(5, end) both;
+    transform-origin: 50% 100%;
+  }
+
+  .captain-shell-top {
+    animation: captain-shell-top 0.75s cubic-bezier(0.2, 0.7, 0.4, 1) both;
+  }
+
+  .captain-shell-bottom {
+    animation: captain-shell-bottom 0.75s cubic-bezier(0.2, 0.7, 0.4, 1) both;
+  }
+
+  .captain-card-in {
+    animation: captain-card-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
 
   .captain-ghost {
@@ -106,6 +134,73 @@
 
   50% {
     transform: translateY(3.57%);
+  }
+}
+
+/* Still, then three knocks from the inside. */
+@keyframes captain-wobble {
+  0%,
+  58%,
+  100% {
+    transform: none;
+  }
+
+  64%,
+  80% {
+    transform: rotate(-9deg);
+  }
+
+  72%,
+  88% {
+    transform: rotate(9deg);
+  }
+
+  94% {
+    transform: rotate(-4deg);
+  }
+}
+
+@keyframes captain-hatch {
+  0% {
+    transform: translateY(30%) scale(0.6);
+  }
+
+  60% {
+    transform: translateY(-14.3%) scale(1.08);
+  }
+}
+
+@keyframes captain-shell-top {
+  0% {
+    opacity: 1;
+  }
+
+  70% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(3px, -9px) rotate(28deg);
+  }
+}
+
+@keyframes captain-shell-bottom {
+  0%,
+  70% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes captain-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
   }
 }
 

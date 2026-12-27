@@ -8,6 +8,23 @@ interface Sprite {
   readonly rows: ReadonlyArray<string>;
 }
 
+/** A captain that has no face yet. */
+export const EGG: ReadonlyArray<string> = [
+  ".....####.....",
+  "....##++##....",
+  "...##++####...",
+  "...#++#####...",
+  "..#++####-##..",
+  "..#+####---#..",
+  "..##-####-##..",
+  "..#---######..",
+  "..##-####-##..",
+  "..######---#..",
+  "...######-#...",
+  "...########...",
+  ".....####.....",
+];
+
 export const SPRITES: ReadonlyArray<Sprite> = [
   {
     icon: "hard-hat",

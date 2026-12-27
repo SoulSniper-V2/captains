@@ -36,7 +36,7 @@ import {
   tryKey,
   useApps,
 } from "./appsStore";
-import type { Captain } from "./captains.logic";
+import { type Captain, threadKeyOf } from "./captains.logic";
 import { COMPOSIO_DASHBOARD } from "./composio";
 import { PixelAvatar } from "./PixelAvatar";
 import { useCaptainActions } from "./useCaptainActions";
@@ -272,7 +272,7 @@ export function useAppAccess() {
       (entry) => entry.environmentId === captain.thread.environmentId,
     )?.serverConfig?.settings;
     const has = canUseApps(switchesOf(captain.thread), settings);
-    const next = wanted[captain.key]?.on;
+    const next = wanted[threadKeyOf(captain.thread)]?.on;
     return { on: next ?? has, isWaiting: next !== undefined && next !== has };
   };
 }

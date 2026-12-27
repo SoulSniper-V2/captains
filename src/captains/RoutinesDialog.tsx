@@ -5,7 +5,7 @@ import { type ReactNode, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useProjects } from "../../state/entities";
-import { useEnvironmentHttpBaseUrl } from "../../state/environments";
+import { useEnvironmentHttpBaseUrl, useEnvironments } from "../../state/environments";
 import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 import { Button } from "../ui/button";
 import {
@@ -22,6 +22,7 @@ import { useAppAccess } from "./AppsDialog";
 import { useApps } from "./appsStore";
 import type { Captain } from "./captains.logic";
 import type { ScheduledTask } from "./contracts";
+import { ownGate } from "./everywhere";
 import { PixelAvatar } from "./PixelAvatar";
 import { draftFor } from "./recipes";
 import {
@@ -48,7 +49,7 @@ import { readWatch, watchType } from "./watches";
 export function RoutineTiming({ routine }: { routine: Routine }) {
   const labelOf = useScheduleLabel();
   const { task, timeZone } = routine;
-  const watch = task.schedule.type === "webhook" ? null : readWatch(task.gateScript);
+  const watch = task.schedule.type === "webhook" ? null : readWatch(ownGate(task.gateScript) ?? undefined);
   return (
     <>
       {labelOf(task.schedule, timeZone, task.nextRunAt)}
@@ -110,7 +111,13 @@ function WebhookAddress({ routine }: { routine: Routine }) {
 export function RoutinesDialog(props: { readonly captain: Captain; readonly onClose: () => void }) {
   const { captain } = props;
   const { thread, look } = captain;
-  const routines = routinesOf(useRoutines([thread.environmentId]), thread);
+  const machines = useEnvironments().environments.filter(
+    ({ connection }) => connection.phase === "connected",
+  );
+  const homes = captain.bodies.filter((body) =>
+    machines.some((entry) => entry.environmentId === body.environmentId),
+  );
+  const routines = routinesOf(useRoutines(homes.map((body) => body.environmentId)), homes);
   const { chooseAccess, saveRoutine, runRoutine, toggleRoutine, deleteRoutine } =
     useCaptainActions();
   const [draft, setDraft] = useState<RoutineDraft>(DEFAULT_ROUTINE);
@@ -124,7 +131,11 @@ export function RoutinesDialog(props: { readonly captain: Captain; readonly onCl
   );
   const inProject = project !== undefined && !project.isScratch;
   // It may be deleted elsewhere while the form is open.
-  const editing = routines.find(({ task }) => task.id === editingId)?.task ?? null;
+  const editingRoutine = routines.find(({ task }) => task.id === editingId) ?? null;
+  const editing = editingRoutine?.task ?? null;
+  /** A routine is changed where it is. The captain's other machines follow. */
+  const home =
+    homes.find((body) => body.environmentId === editingRoutine?.environmentId) ?? thread;
   const needsAccess = appsForPrompt(draft.prompt).length > 0 && hasKey && !access.on;
   const act = async (work: Promise<boolean>) => {
     setBusy(true);
@@ -138,7 +149,7 @@ export function RoutinesDialog(props: { readonly captain: Captain; readonly onCl
   };
   const submit = async () => {
     if (busy || !isRoutineValid(draft)) return;
-    if (!(await act(saveRoutine(thread, draft, editing)))) return;
+    if (!(await act(saveRoutine(home, draft, editing)))) return;
     if (needsAccess) chooseAccess(thread, true);
     startOver();
   };
