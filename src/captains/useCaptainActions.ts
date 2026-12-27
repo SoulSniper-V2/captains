@@ -94,7 +94,7 @@ export interface NewCaptain extends NamedTraits {
 
 /** What a new captain is until it has hatched. */
 export const EGG_TRAITS = {
-  name: "New captain",
+  name: "Egg",
   role: "",
   look: { name: EGG_FACE, color: "gray" },
 } as const;

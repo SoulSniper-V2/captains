@@ -17,6 +17,7 @@ import {
   threadPresence,
 } from "./captains.logic";
 import type { EnvironmentId, ScopedThreadRef } from "./contracts";
+import { splitAgentNote } from "./cards";
 import {
   awakeOf,
   planNotes,
@@ -152,8 +153,8 @@ function CaptainSync({ captain }: { readonly captain: Captain }) {
       const contents = recentFile({
         name: source.title,
         machine: labelOf(source.environmentId),
-        // The brief is in its notes, and long.
-        said: said.filter(({ text }) => !/^You are .{1,90}, a captain in T3 Code/u.test(text)),
+        // What the sidebar told it is in its notes.
+        said: said.map((entry) => ({ ...entry, text: splitAgentNote(entry.text).said })),
       });
       for (const body of others) {
         const folder = folderOf(body);

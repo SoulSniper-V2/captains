@@ -5,7 +5,14 @@ import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vite-plus/test";
 
 import { captainGroup, partitionSidebar, threadKeyOf } from "./captains.logic";
-import { draftAnswer, readChat, readDraft, REPO } from "./cards";
+import {
+  draftAnswer,
+  readChat,
+  readDraft,
+  REPO,
+  splitAgentNote,
+  withAgentNote,
+} from "./cards";
 import { readMachine } from "./cloud";
 import { EnvironmentId, type ScheduledTask, ThreadId } from "./contracts";
 import {
@@ -339,5 +346,16 @@ describe("faces that captains draw", () => {
   });
   it("names each drawing so that T3 Code takes it as an icon", () => {
     expect(faceName("0b9F-11_xyZ/42", 3)).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
+  });
+});
+
+describe("messages from the sidebar", () => {
+  it("keeps what the user said apart from what the agent has to know", () => {
+    const said = "Watch my inbox.\n\n---\n\nAlso on weekends.";
+    expect(splitAgentNote(withAgentNote(said, "You are a captain."))).toEqual({
+      said,
+      note: "You are a captain.",
+    });
+    expect(splitAgentNote(said)).toEqual({ said, note: null });
   });
 });

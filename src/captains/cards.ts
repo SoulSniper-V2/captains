@@ -128,6 +128,22 @@ export function readChat(message: string, isDone = true): ReadonlyArray<ChatPart
   return parts.length > 0 ? parts : [{ kind: "text", text: message }];
 }
 
+const AGENT_MARK = "\n\n---\n*For your agent, from the Captains sidebar:*\n\n";
+
+/** A message the sidebar sends for the user: what they did, then what the agent has to know. */
+export const withAgentNote = (said: string, note: string) => `${said}${AGENT_MARK}${note}`;
+
+/** The two halves again. The chat shows the first one and folds the second. */
+export function splitAgentNote(message: string): {
+  readonly said: string;
+  readonly note: string | null;
+} {
+  const at = message.indexOf(AGENT_MARK);
+  return at < 0
+    ? { said: message, note: null }
+    : { said: message.slice(0, at), note: message.slice(at + AGENT_MARK.length) };
+}
+
 /** What the captain hears when the user answers a draft. */
 export function draftAnswer(before: Draft, after: Draft): string {
   const same =

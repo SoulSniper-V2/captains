@@ -14,7 +14,7 @@ import {
   type ThreadId,
 } from "./contracts";
 import { appsInCall } from "./apps";
-import { REPO } from "./cards";
+import { REPO, withAgentNote } from "./cards";
 import { awakeOf, bodiesById } from "./everywhere";
 import { faceName, facePath } from "./faceFile";
 
@@ -523,17 +523,20 @@ export function projectNote(input: {
         ? `${from.folder.replace(/[\\/]+$/u, "")}/CAPTAIN.md`
         : "your old folder";
   const notesMoved = (from.project === null) !== (to === null);
-  const moved =
+  const said =
     to === null
-      ? `I took you out of the project${from.project === null ? "" : ` ${from.project}`}. You have a folder of your own now, and it`
-      : `I moved you ${from.project === null ? "" : `from the project ${from.project} `}to the project ${to}. Its folder`;
-  return `${moved} is your working folder from here on. Your scheduled tasks came with you. Threads you already started stay where they are.
+      ? `I took you out of the project${from.project === null ? "" : ` ${from.project}`}.`
+      : `I moved you ${from.project === null ? "" : `from the project ${from.project} `}to the project ${to}.`;
+  return withAgentNote(
+    said,
+    `${to === null ? "You have a folder of your own now, and it" : "The project's folder"} is your working folder from here on. Your scheduled tasks came with you. Threads you already started stay where they are.
 
 ${
   notesMoved
     ? `Keep your notes in ${notesPath(threadId, to !== null)} from now on. Copy over what you have in ${oldNotes}, then add this change.`
     : "Add this change to your notes."
-} Your job is the same. Reply with one short line and wait for me.`;
+} Your job is the same. Reply with one short line and wait for me.`,
+  );
 }
 
 const APPS_RULES = `They all start with COMPOSIO_.
@@ -557,9 +560,13 @@ const SKILL = `There is a skill for the bigger things: give yourself a cloud mac
 /** Tells a captain that it can use the user's apps from here on, and what to do next. */
 export const appsNote = (
   then?: string,
-) => `You can use my connected apps now. The tools are there from this message on. ${APPS_RULES}
+) =>
+  withAgentNote(
+    then ?? "You can use my connected apps now.",
+    `You can use my connected apps from this message on. ${APPS_RULES}
 
-Add this to your notes. ${then ?? "Reply with one short line and wait for me."}`;
+Add this to your notes. ${then ? "Then do what I said at the top." : "Reply with one short line and wait for me."}`,
+  );
 
 /** Sent once an app that a captain asked for is connected. */
 export const connectedNote = (app: string) =>
@@ -569,9 +576,12 @@ export const connectedNote = (app: string) =>
 export const redrawNote = (threadId: ThreadId, current: string, wish: string): string => {
   const drawing = Number(/-(\d+)$/u.exec(current)?.[1] ?? 0) + 1;
   const face = faceName(threadId, drawing);
-  return `Draw yourself a new face${wish.trim() ? `: ${wish.trim()}` : ""}. Save it as \`${facePath(face)}\`, then set your group's icon to {"kind":"lucide","name":"${face}","color":"<color>"} with \`t3_thread_group\`, and keep the group's id and name. Pick a color that suits it. ${FACE_RULES}
+  return withAgentNote(
+    `Draw yourself a new face${wish.trim() ? `: ${wish.trim()}` : "."}`,
+    `Save it as \`${facePath(face)}\`, then set your group's icon to {"kind":"lucide","name":"${face}","color":"<color>"} with \`t3_thread_group\`, and keep the group's id and name. Pick a color that suits it. ${FACE_RULES}
 
-Reply with one short line.`;
+Reply with one short line.`,
+  );
 };
 
 export function captainBrief(input: {
@@ -591,10 +601,12 @@ export function captainBrief(input: {
     input.project === null ? "" : ", outside the repository"
   }`;
   const hatches = input.hatches === true;
-  return `You are ${hatches ? "a new captain" : `${name}, a captain`} in T3 Code: a permanent agent that owns one job. This thread is your home and never ends. The user comes back here to talk to you, and expects you to run your job, not to wait to be told each step.
+  return withAgentNote(
+    input.job,
+    `You are ${hatches ? "a new captain" : `${name}, a captain`} in T3 Code: a permanent agent that owns one job. This thread is your home and never ends. The user comes back here to talk to you, and expects you to run your job, not to wait to be told each step.
 
 ## Your job${role ? `: ${role}` : ""}
-${input.job}
+What I wrote at the top.
 
 You live on ${input.machine}, ${
     input.project === null
@@ -637,14 +649,15 @@ ${
     hatches
       ? hatchSteps(input.threadId)
       : "Now save your notes file, then introduce yourself in at most two sentences and suggest one useful first thing to do. Wait for the user before you start work."
-  }`;
+  }`,
+  );
 }
 
 /** An egg's first turn. The sidebar shows the egg until the face is there. */
 const hatchSteps = (threadId: ThreadId) => {
   const face = faceName(threadId, 1);
   return `## Hatch
-You are still an egg: you have no name and no face. Do this now, quickly, and without telling me about the steps.
+You are still an egg: you have no name and no face. Do this now, quickly, and without telling me about the steps. You may check which apps are connected, but don't open my mail, messages, calendar or files yet, with any tool. That starts with your first scheduled run, or when I ask for it.
 1. Pick a name for yourself: one short word that suits the job, like a pet or a crew member would have. Not the job's title, and not Claude or another model's name. Pick a subtitle of two to four words that says what you do.
 2. Draw your face as a text grid and save it as \`${facePath(face)}\`. ${FACE_RULES}
 3. Set your name with \`t3_thread_update\` for this thread, then your group with \`t3_thread_group\`: the same id as above, the name format above, and the icon {"kind":"lucide","name":"${face}","color":"<color>"}. Colors: red, orange, amber, yellow, lime, green, emerald, teal, cyan, sky, blue, indigo, violet, purple, fuchsia, pink, rose, gray.
@@ -678,13 +691,16 @@ export function arrivalBrief(input: {
   readonly machine: string;
   readonly others: ReadonlyArray<string>;
 }): string {
-  return `You are ${input.name}, a captain in T3 Code. You already live on ${input.others.join(" and ")}, and from now on you live on ${input.machine} too. This is not a copy of you. It is you: the same name, job and memory.
+  return withAgentNote(
+    `You live on ${input.machine} too now.`,
+    `You are ${input.name}, a captain in T3 Code. You already live on ${input.others.join(" and ")}, and from now on you live on ${input.machine} too. This is not a copy of you. It is you: the same name, job and memory.
 
 ${livesOnSeveral(inFolder(null))}
 - Everything you know is in ${NOTES_FILE} in this folder, also your job and how you work. It is on its way. If it isn't there yet, wait a few seconds and look again. Read it now.
 - Your routines came along too. They only run here while your other machines are down.
 
-Reply with only: Here too.`;
+Reply with only: Here too.`,
+  );
 }
 
 /** Tells a captain at home that it lives on more machines from here on. */
@@ -693,7 +709,9 @@ export function movedInNote(input: {
   readonly folder: string | null;
 }): string {
   const at = inFolder(input.folder);
-  return `You live on more than one machine now: ${input.machines.join(", ")}. You are still one captain.
+  return withAgentNote(
+    `You live on ${input.machines.slice(0, -1).join(", ")} and ${input.machines.at(-1)} now.`,
+    `You are still one captain.
 
 ${livesOnSeveral(at)}${
     input.folder === null
@@ -702,7 +720,8 @@ ${livesOnSeveral(at)}${
 - Keep your notes in ${at(NOTES_FILE)} from now on. What you had is there already.`
   }
 
-Add this to your notes. Reply with one short line and wait for me.`;
+Add this to your notes. Reply with one short line and wait for me.`,
+  );
 }
 
 const livesOnSeveral = (at: (file: string) => string) => `- I talk to you on one machine at a time. If that one goes down, you carry on from the next.
