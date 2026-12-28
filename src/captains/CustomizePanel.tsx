@@ -45,16 +45,17 @@ function Choice<T extends string>(props: {
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="grid grid-cols-1 gap-1.5">
       <span className="text-muted-foreground text-xs">{props.label}</span>
       <ToggleGroup
         aria-label={props.label}
-        className="w-full"
+        // A wide font can need more than one line.
+        className="w-full flex-wrap"
         value={[props.value]}
         onValueChange={([next]) => next && props.onChange(next as T)}
       >
         {props.options.map(({ value, label }) => (
-          <ToggleGroupItem key={value} value={value} className="flex-1">
+          <ToggleGroupItem key={value} value={value} className="min-w-fit flex-1">
             {label}
           </ToggleGroupItem>
         ))}
@@ -96,8 +97,8 @@ export function CustomizePanel(props: {
       <PopoverTrigger aria-label="Customize sidebar" className={props.triggerClassName}>
         <SlidersHorizontalIcon className="size-4" />
       </PopoverTrigger>
-      <PopoverPopup align="start" side="bottom" width="sm" aria-label="Customize sidebar">
-        <div className="grid gap-3.5">
+      <PopoverPopup align="start" side="bottom" width="md" aria-label="Customize sidebar">
+        <div className="grid grid-cols-1 gap-3.5">
           <div className="grid gap-1.5">
             <Choice
               label="Threads in sections"
