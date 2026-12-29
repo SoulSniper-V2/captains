@@ -121,7 +121,7 @@ add_skill() {
     fi
     mkdir -p "$to/scripts"
     cp "$from/SKILL.md" "$to/SKILL.md"
-    cp "$from/scripts/cloud.sh" "$to/scripts/cloud.sh"
+    cp "$from/scripts/"* "$to/scripts/"
   done
 }
 

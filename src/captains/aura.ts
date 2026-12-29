@@ -51,6 +51,40 @@ export function burstFrame(index: number): ReadonlyArray<string> {
   return frame((x, y) => (1 - progress) * 1.15 * (1 - Math.abs(Math.hypot(x, y) - radius) / 2.2));
 }
 
+/** Where lightning runs: from above, in corners, down into the captain. */
+const STRIKE = [
+  [5.5, -13],
+  [0.5, -7.5],
+  [4.5, -6.5],
+  [-3, 1],
+  [1, 2],
+  [-3.5, 9],
+] as const;
+
+function offStrike(x: number, y: number, until: number): number {
+  let nearest = Infinity;
+  for (let index = 1; index < STRIKE.length; index++) {
+    const [ax, ay] = STRIKE[index - 1]!;
+    const [bx, by] = STRIKE[index]!;
+    const along = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2);
+    const at = Math.min(1, Math.max(0, along));
+    if (ay + (by - ay) * at > until) continue;
+    nearest = Math.min(nearest, Math.hypot(x - ax - (bx - ax) * at, y - ay - (by - ay) * at));
+  }
+  return nearest;
+}
+
+/** Lightning that hits the captain when a trigger wakes it: down, a flash, and gone in specks. */
+export function strikeFrame(index: number): ReadonlyArray<string> {
+  const left = 1 - Math.max(0, index - 4) / (AURA_FRAMES - 5);
+  return frame((x, y) => {
+    const bolt = offStrike(x, y, index < 3 ? -13 + (index + 1) * 7.5 : 13) < 1.1 ? left * 1.1 : 0;
+    const radius = 3 + (index - 2) * 1.4;
+    const flash = index < 3 ? 0 : left * 0.9 * (1 - Math.abs(Math.hypot(x, y) - radius) / 2.4);
+    return Math.max(bolt, flash);
+  });
+}
+
 function sheet(draw: (index: number) => ReadonlyArray<string>): string {
   const paths = Array.from(
     { length: AURA_FRAMES },
@@ -61,12 +95,19 @@ function sheet(draw: (index: number) => ReadonlyArray<string>): string {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
-const sheets = new Map<AuraLevel | "burst", string>();
-/** The CSS mask for a level or the burst, drawn the first time it is needed. */
-export function auraSheet(kind: AuraLevel | "burst"): string {
+type Sheet = AuraLevel | "burst" | "strike";
+const sheets = new Map<Sheet, string>();
+/** The CSS mask for one of them, drawn the first time it is needed. */
+export function auraSheet(kind: Sheet): string {
   const known = sheets.get(kind);
   if (known !== undefined) return known;
-  const drawn = sheet(kind === "burst" ? burstFrame : (index) => auraFrame(kind, index));
+  const drawn = sheet(
+    kind === "burst"
+      ? burstFrame
+      : kind === "strike"
+        ? strikeFrame
+        : (index) => auraFrame(kind, index),
+  );
   sheets.set(kind, drawn);
   return drawn;
 }

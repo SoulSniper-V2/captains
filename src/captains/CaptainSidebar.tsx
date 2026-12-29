@@ -91,6 +91,7 @@ import {
 } from "./sidebarDrag";
 import { type ArrangedSidebar, type RowStyle, useSidebarOptions } from "./sidebarOptions";
 import { LOOK_COLORS } from "./sprites";
+import { TriggerLoader, useBoards } from "./triggers";
 import { useCaptainActions } from "./useCaptainActions";
 
 type Thread = EnvironmentThreadShell;
@@ -287,6 +288,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
   const { options } = useSidebarOptions();
   const views = useThreadViews(props.threads, partition);
   const routines = useRoutines(props.connectedEnvironmentIds);
+  const strikes = useBoards((state) => state.strikes);
   const lastVisited = useLastVisited();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const actions = useCaptainActions();
@@ -362,7 +364,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     const picked = await showMenu<string>(event, [
       { id: "ask", label: "Send a message…" },
       { id: "edit", label: "Edit captain…" },
-      { id: "routines", label: "Routines…" },
+      { id: "routines", label: "Routines and triggers…" },
       { id: "memory", label: "What it remembers…" },
       {
         id: "lives",
@@ -695,6 +697,10 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
       <CaptainAura
         presence={captainPresence(captain)}
         runningThreads={running(captain)}
+        strikes={captain.bodies.reduce(
+          (sum, body) => sum + (strikes[`${body.environmentId}:${body.id}`] ?? 0),
+          0,
+        )}
         motion={options.motion}
       />
     ) : null;
@@ -1115,6 +1121,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
         />
       ) : null}
       <AppGrants threads={props.threads} />
+      <TriggerLoader machines={props.connectedEnvironmentIds} />
       <EverywhereSync
         captains={captains}
         routeThreadKey={routeThreadKey}

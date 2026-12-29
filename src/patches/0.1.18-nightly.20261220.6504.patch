@@ -1033,7 +1033,7 @@ index 7244dcd..778a0b6 100644
  import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
  import { responseContextRecord } from "~/lib/composerContextRecords";
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
-index 292f7e1..9cff5fa 100644
+index 292f7e1..8a0bb9e 100644
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 +++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 @@ -38,7 +38,7 @@ import {
@@ -1041,10 +1041,21 @@ index 292f7e1..9cff5fa 100644
    isVideoAttachment,
  } from "../../types";
 -import ChatMarkdown from "../ChatMarkdown";
-+import ChatMarkdown from "../captains/SentMarkdown";
++import ChatMarkdown, { WakeRow } from "../captains/SentMarkdown";
  import {
    ArrowRightIcon,
    CalendarClockIcon,
+@@ -420,7 +420,9 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
+       ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
+         <AutomationMessageRow row={row} note={note} />
+       ) : (
+-        <UserTimelineRow row={row} note={note} />
++        <WakeRow message={row.message} threadRef={ctx.threadRef} note={note}>
++          <UserTimelineRow row={row} note={note} />
++        </WakeRow>
+       )}
+     </>
+   );
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
 index a98b233..8c46869 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx

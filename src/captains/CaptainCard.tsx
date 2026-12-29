@@ -1,7 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { getLocale } from "gt-react";
-import { ActivityIcon, CalendarClockIcon, LaptopIcon, MessageCircleIcon } from "lucide-react";
+import { ActivityIcon, CalendarClockIcon, LaptopIcon, MessageCircleIcon, ZapIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -15,6 +15,7 @@ import {
 } from "./captains.logic";
 import { Homes } from "./Homes";
 import { type Mood, PixelAvatar } from "./PixelAvatar";
+import { triggersOf, useBoards } from "./triggers";
 
 type Thread = EnvironmentThreadShell;
 
@@ -103,6 +104,10 @@ export function CaptainCard(props: {
   const { words, doing } = useLatest(captain.thread);
   const isBusy = props.presenceOf(captain.thread) === "working";
   const crew = captain.workers;
+  const boards = useBoards((state) => state.boards);
+  const listensTo = triggersOf(boards, captain.bodies).filter(
+    ({ isOn, isFinished }) => isOn && !isFinished,
+  );
   return (
     <div className="flex w-64 min-w-0 flex-col gap-2.5 px-1 py-2 text-xs">
       <div className="flex items-center gap-3">
@@ -137,6 +142,18 @@ export function CaptainCard(props: {
           ? fact(
               <CalendarClockIcon className="size-3" />,
               `Next run ${nextRunLabel(props.nextRun, props.now)}`,
+            )
+          : null}
+        {listensTo.length > 0
+          ? fact(
+              <ZapIcon className="size-3" />,
+              listensTo.length > 2
+                ? `Listening for ${listensTo.length} things`
+                : listensTo.map(({ name, title }) => (
+                    <span key={name} className="block truncate" dir="auto">
+                      {title}
+                    </span>
+                  )),
             )
           : null}
         {props.machine

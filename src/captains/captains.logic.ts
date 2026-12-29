@@ -549,13 +549,14 @@ const APPS_RULES = `They all start with COMPOSIO_.
 const CARDS = `Some lines turn into cards in this chat. Each one needs a line of its own.
 - To have me connect an app, write \`[Connect Gmail](${REPO}#connect=gmail)\`, with the app's own name and slug. I press it, sign in, and you get a message when it is done. Never send me to a settings page for that.
 - To show me something you want to send for me, an email, a message or a post, write a code block with the language \`draft\`: a line \`app: gmail\`, then lines like \`to: …\` and \`subject: …\`, an empty line, and the text. I can change it, send it or drop it right there, and you get my answer as a message. Don't repeat the text outside the block. Leave no blanks in it: if you miss something, ask me first.
+- To show me a trigger you made, write a code block with the language \`trigger\` and its name inside. I see it live, and can test it or turn it off.
 - When I correct you or tell you how I like something, add it to your notes under "Learned". Then end your reply with \`**Learned:** \` and the lesson in a few words.`;
 
 /** Where agents read how Captains works, whichever machine they are on. */
 export const SKILL_URL =
   "https://raw.githubusercontent.com/SoulSniper-V2/captains/main/skills/captains/SKILL.md";
 
-const SKILL = `There is a skill for the bigger things: give yourself a cloud machine, live on all of my machines at once, draw a new face, make more captains. When I ask for one of those, read \`~/.agents/skills/captains/SKILL.md\`, or ${SKILL_URL} if this machine doesn't have it, and do it yourself. I should only have to press a button when a sign-in needs me.`;
+const SKILL = `There is a skill for the bigger things: give yourself a cloud machine, wake up when something happens, live on all of my machines at once, draw a new face, make more captains. When I ask for one of those, read \`~/.agents/skills/captains/SKILL.md\`, or ${SKILL_URL} if this machine doesn't have it, and do it yourself. I should only have to press a button when a sign-in needs me.`;
 
 /** Tells a captain that it can use the user's apps from here on, and what to do next. */
 export const appsNote = (
@@ -632,6 +633,7 @@ ${CARDS}
 ## Run on a schedule
 - \`schedule_task\` runs a prompt here at a time, on weekdays, every N minutes, once, or on a webhook. Use \`bindToCurrentThread: true\` so you keep your memory. When the user says "every morning" or "keep an eye on", schedule it and report the next run. \`list_scheduled_tasks\` and \`delete_scheduled_task\` manage them.
 - On a scheduled run with nothing worth saying, end with one short line.
+- To wake up when something happens instead, an email from one person, a message, a failed deploy, a file, a process that ends, write a trigger: any program whose printed lines wake you. The skill below says how, under "Wake up when something happens". Prefer that to checking on a schedule. When the user says "when", "as soon as" or "let me know if", it is a trigger.
 ${input.apps ? `\n## Use my apps\nYou get tools for my connected apps right after this first message. ${APPS_RULES}\n` : ""}
 ## Run the sidebar
 When the user asks, change it; do not explain how. \`t3_thread_list\` with \`allProjects: true\` shows every thread with its group.

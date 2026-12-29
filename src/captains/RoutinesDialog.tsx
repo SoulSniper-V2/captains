@@ -42,6 +42,7 @@ import {
   routinesOf,
   useRoutines,
 } from "./routines";
+import { CaptainTriggers } from "./TriggerViews";
 import { useCaptainActions } from "./useCaptainActions";
 import { readWatch, watchType } from "./watches";
 
@@ -175,10 +176,12 @@ export function RoutinesDialog(props: { readonly captain: Captain; readonly onCl
             {thread.title}
           </DialogTitle>
           <DialogDescription>
-            Routines run in this captain's thread, so it remembers what it did last time.
+            What it does without being asked. It all happens in its own thread, so it remembers.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
+          <CaptainTriggers captain={captain} onSent={props.onClose} />
+          <h3 className="mt-5 mb-2 border-t pt-4 font-medium text-sm">On a schedule</h3>
           <ul className="grid grid-cols-1 gap-1">
             {routines.map((routine) => {
               const { task } = routine;
