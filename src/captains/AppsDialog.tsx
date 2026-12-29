@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { CheckIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { useTheme } from "../../hooks/useTheme";
 import { useEnvironments } from "../../state/environments";
 import { Button } from "../ui/button";
 import {
@@ -43,19 +44,25 @@ import { useCaptainActions } from "./useCaptainActions";
 
 export function AppLogo({ slug, className }: { slug: string; className?: string }) {
   const [failed, setFailed] = useState(false);
+  const { resolvedTheme } = useTheme();
+  // Those in the list can all be seen on dark. Any other may be black, so it stays on white.
+  const isDark = resolvedTheme === "dark" && appNamed(slug) !== undefined;
   return (
     <span
       aria-hidden
       className={cn(
-        "flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-1.5 ring-1 ring-black/8 dark:ring-white/10",
+        "flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg p-1.5 ring-1",
+        isDark ? "bg-foreground/8 ring-foreground/10" : "bg-white ring-black/8 dark:ring-white/10",
         className,
       )}
     >
       {failed ? (
-        <span className="font-semibold text-neutral-700 text-xs">{appName(slug)[0]}</span>
+        <span className={cn("font-semibold text-xs", !isDark && "text-neutral-700")}>
+          {appName(slug)[0]}
+        </span>
       ) : (
         <img
-          src={appLogo(slug)}
+          src={appLogo(slug, isDark)}
           alt=""
           draggable={false}
           onError={() => setFailed(true)}

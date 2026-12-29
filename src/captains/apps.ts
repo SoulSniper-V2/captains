@@ -75,7 +75,9 @@ export const appName = (slug: string): string =>
     .map((word) => word[0]!.toUpperCase() + word.slice(1))
     .join(" ");
 
-export const appLogo = (slug: string) => `https://logos.composio.dev/api/${slug}`;
+/** GitHub, for one, is dark on light and light on dark. */
+export const appLogo = (slug: string, isDark = false) =>
+  `https://logos.composio.dev/api/${slug}${isDark ? "?theme=dark" : ""}`;
 
 /** What the user typed, as Composio would name it. Null when no app could have that name. */
 export function slugOf(typed: string): string | null {
