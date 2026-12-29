@@ -31,6 +31,7 @@ function stage() {
     at("t3.mjs"),
     `import fs from "node:fs";
 const dir = ${JSON.stringify(home)};
+process.cwd(); // The real one fails too when its folder is gone.
 if (process.argv[3] === "show") {
   if (fs.existsSync(dir + "/closed")) { console.error("no server"); process.exit(1); }
   console.log(fs.readFileSync(dir + "/thread.json", "utf8"));
@@ -192,6 +193,19 @@ test("the lookout", together, async (t) => {
         "add", "second", "--title", "second fires", "--do", "Tell me", "--t3", t3, "--once", "--", "mytool");
       await until(() => sent().length === 1, "the tool runs");
       assert.match(sent()[0], /found it/u);
+    }),
+
+    t.test("it carries on when the folder it was started in is deleted", async () => {
+      const { add, at, until, sent } = stage();
+      add("later", [], `
+        import fs from "node:fs"; const go = ${JSON.stringify(at("go"))};
+        fs.writeFileSync(${JSON.stringify(at("up"))}, "");
+        const timer = setInterval(() => { if (fs.existsSync(go)) { console.log("still here"); clearInterval(timer); setInterval(() => {}, 1000); } }, 200);`);
+      await until(() => fs.existsSync(at("up")), "it starts");
+      fs.rmSync(at("thread"), { recursive: true });
+      fs.writeFileSync(at("go"), "");
+      await until(() => sent().length === 1, "it still arrives", 20);
+      assert.equal(events(sent()[0])[0].title, "still here");
     }),
 
     t.test("a noisy trigger wakes the captain only so often, and loses nothing", async () => {

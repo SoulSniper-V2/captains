@@ -524,6 +524,8 @@ function runLookout() {
   let shown = "";
   let beatAt = 0;
   let idleSince = 0;
+  // Not in the folder of the captain that started it, which may be deleted one day.
+  process.chdir(HOME);
   note(`lookout ${process.pid} started`);
 
   const quit = () => {
