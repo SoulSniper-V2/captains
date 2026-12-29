@@ -27,6 +27,8 @@ export interface Trigger {
   /** Listens all the time, looks every few seconds, or waits for something to end. */
   readonly kind: "stream" | "every" | "once";
   readonly every: number | null;
+  /** How often it still fires before it stops by itself. Null when it doesn't. */
+  readonly left: number | null;
   readonly isOn: boolean;
   readonly isFinished: boolean;
   readonly fired: number;
@@ -69,6 +71,7 @@ export function readBoard(contents: string): Board | null {
             job: text(row.do) ?? "",
             kind: row.kind === "every" || row.kind === "once" ? row.kind : "stream",
             every: typeof row.every === "number" ? row.every : null,
+            left: typeof row.left === "number" ? row.left : null,
             isOn: row.on === true,
             isFinished: row.finished === true,
             fired: typeof row.fired === "number" ? row.fired : 0,
@@ -90,7 +93,13 @@ export function readBoard(contents: string): Board | null {
 const STALE_MS = 100_000;
 export const isLookingOut = (board: Board, now: number) => now - Date.parse(board.at) < STALE_MS;
 
-export function rhythm({ kind, every }: Pick<Trigger, "kind" | "every">): string {
+export function rhythm(trigger: Pick<Trigger, "kind" | "every" | "left">): string {
+  const { left } = trigger;
+  if (left === null) return pace(trigger);
+  return `${pace(trigger)}, ${left === 1 ? "until it fires" : `${left} more times`}`;
+}
+
+function pace({ kind, every }: Pick<Trigger, "kind" | "every">): string {
   if (kind === "stream") return "Listening";
   if (kind === "once") return "Waiting for it to end";
   if (every === null) return "Looking";

@@ -68,6 +68,8 @@ describe("the list of triggers", () => {
     )!;
     expect(board.triggers.map(({ name }) => name)).toEqual(["mail"]);
     expect(rhythm(board.triggers[0]!)).toBe("Looking every 60 s");
+    expect(rhythm({ kind: "every", every: 60, left: 1 })).toBe("Looking every 60 s, until it fires");
+    expect(rhythm({ kind: "stream", every: null, left: 3 })).toBe("Listening, 3 more times");
     const at = Date.parse(board.at);
     expect(isLookingOut(board, at + 30_000)).toBe(true);
     expect(isLookingOut(board, at + 300_000)).toBe(false);

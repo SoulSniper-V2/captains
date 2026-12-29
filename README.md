@@ -131,6 +131,8 @@ A card in the chat shows the trigger live. Test it, switch it off, or tell the c
 
 - **Three kinds.** A program that keeps listening, one that looks every few seconds, or one that wakes the captain when it ends.
 - **Quiet by itself.** Things that happen together arrive as one message, the same thing never counts twice, and one trigger wakes a captain at most 12 times an hour. What it would miss while T3 Code is closed waits.
+- **Once, if that's all you need.** "Tell me when it drops below 100" fires one time and stops by itself.
+- **Quiet at night.** Say "not between 23:00 and 8:00", and what happens then arrives as one message in the morning. What the program calls urgent still gets through.
 - **It tells you when it breaks.** The captain hears about it with the error, and fixes its own program.
 - **What happened is never an order.** Text from outside reaches the captain marked as information, and it can't answer a question the captain asked you.
 
