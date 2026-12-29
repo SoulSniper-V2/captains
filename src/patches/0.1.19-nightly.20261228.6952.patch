@@ -433,15 +433,6 @@ index 87f7a10..943b112 100644
      draftIds.length === 0 &&
      !hasProjectFolders &&
      pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
-@@ -2693,7 +2843,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-   );
-   const { pinnedKeysById, activeKeysById, reorderableKeys } = deriveSidebarReorderKeys({
-     enabled: dragState !== null,
--    threads: listedThreads,
-+    threads: chatThreads,
-     activeThreads,
-     visibleThreads,
-     workingShelfEnabled,
 @@ -3059,6 +3209,64 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      }
    };
