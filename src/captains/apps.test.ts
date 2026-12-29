@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { appsServer, canUseApps, isOtherServer, withApps } from "./access";
-import { APPS, appName, appsInCall, findApps, slugOf } from "./apps";
+import { appLogo, appName, APPS, appsInCall, findApps, slugOf } from "./apps";
 import { withoutGrants } from "./appsStore";
 import { captainGroup, crewOf } from "./captains.logic";
 import { COMPOSIO_URL, readAccounts, readConnections, readReply } from "./composio";
@@ -304,4 +304,9 @@ describe.skipIf(process.platform === "win32")("watches, in a real shell", () => 
     expect(isWatchValid({ kind: "command", value: " " })).toBe(false);
     expect(isWatchValid({ kind: "pulls", value: "" })).toBe(true);
   });
+});
+
+it("asks for the logo that can be seen on dark", () => {
+  expect(appLogo("github")).toBe("https://logos.composio.dev/api/github");
+  expect(appLogo("github", true)).toBe("https://logos.composio.dev/api/github?theme=dark");
 });
