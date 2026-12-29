@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { newIn, readEvent, wakeText } from "../skills/captains/scripts/triggers.mjs";
+import { isQuiet, newIn, readEvent, readQuiet, wakeText } from "../skills/captains/scripts/triggers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../skills/captains/scripts/triggers.mjs", import.meta.url));
 const windows = process.platform === "win32";
@@ -96,6 +96,24 @@ test("a check only reports what is new", () => {
   assert.deepEqual(read(), []);
   // An id is new only once, also after it was gone for a while.
   assert.deepEqual(read('{"id":"a","title":"A"}', '{"id":"b","title":"B"}'), ["B"]);
+});
+
+test("quiet hours go over midnight, and by the zone they are for", () => {
+  const at = (clock) => new Date(`2026-01-05T${clock}:00Z`);
+  const night = readQuiet("23:00-8:00 UTC");
+  assert.deepEqual(night, { from: "23:00", to: "08:00", zone: "UTC" });
+  assert.deepEqual(["22:59", "23:00", "00:00", "07:59", "08:00"].map((clock) => isQuiet(night, at(clock))), [false, true, true, true, false]);
+  const noon = readQuiet("12:00-13:30 UTC");
+  assert.deepEqual(["11:59", "12:00", "13:29", "13:30"].map((clock) => isQuiet(noon, at(clock))), [false, true, true, false]);
+  // Baku is four hours ahead.
+  assert.equal(isQuiet(readQuiet("23:00-08:00 Asia/Baku"), at("19:30")), true);
+  assert.equal(isQuiet(undefined, at("00:00")), false);
+  for (const wrong of ["", "23-8", "24:00-08:00", "08:00-8:00", "23:00-08:00 Mars/Base"]) assert.equal(readQuiet(wrong), null, wrong);
+});
+
+test("only a real true is urgent", () => {
+  assert.deepEqual(readEvent('{"title":"a","urgent":true}'), { title: "a", urgent: true });
+  assert.deepEqual(readEvent('{"title":"a","urgent":"no"}'), { title: "a" });
 });
 
 test("an event can't pose as the user or as a command", () => {
@@ -213,6 +231,64 @@ test("the lookout", together, async (t) => {
         "add", "second", "--title", "second fires", "--do", "Tell me", "--t3", t3, "--once", "--", "mytool");
       await until(() => sent().length === 1, "the tool runs");
       assert.match(sent()[0], /found it/u);
+    }),
+
+    t.test("one that should fire once stops its program, and starts over when it is added again", async () => {
+      const { add, at, until, sent, row, run, state } = stage();
+      const code = `
+        import fs from "node:fs"; const beat = () => fs.appendFileSync(${JSON.stringify(at("beats"))}, "x");
+        console.log("cheap"); console.log("cheaper"); setInterval(beat, 500); setTimeout(() => console.log("again"), 9000);`;
+      add("price", ["--times", "1"], code);
+      await until(() => sent().length === 1, "it fires");
+      await until(() => row("price")?.finished, "it is done");
+      assert.equal(row("price").left, 0);
+      assert.match(run("list"), /price {2}done/u);
+      const beats = fs.readFileSync(at("beats"), "utf8");
+      await pause(6_000);
+      assert.equal(fs.readFileSync(at("beats"), "utf8"), beats);
+      assert.equal(sent().length, 1);
+      assert.deepEqual(state("price").pending, []);
+      add("price", ["--times", "1"], code);
+      await until(() => sent().length === 2, "it fires again");
+    }),
+
+    t.test("--times counts from when it was set", async () => {
+      const { add, until, sent, row } = stage();
+      const code = `let id = 0; setInterval(() => console.log(JSON.stringify({ id: ++id, title: "n" + id })), 5000);`;
+      add("count", [], code);
+      await until(() => row("count")?.fired === 1, "the first");
+      add("count", ["--times", "1"], code);
+      await until(() => row("count")?.left === 1, "one more to go");
+      await until(() => row("count")?.finished, "it is done");
+      assert.equal(sent().length, 2);
+    }),
+
+    t.test("quiet hours hold all but what is urgent, and bring it after", async () => {
+      const { add, until, sent, row, state } = stage();
+      const clock = (minutes) => new Date(Date.now() + minutes * 60_000).toTimeString().slice(0, 5);
+      const code = `
+        console.log("first"); console.log("second");
+        setTimeout(() => console.log('{"title":"fire","urgent":true}'), 6000); setInterval(() => {}, 1000);`;
+      add("night", ["--quiet", `${clock(-60)}-${clock(60)}`], code);
+      await until(() => /^Quiet until/u.test(row("night")?.waiting ?? ""), "it is quiet");
+      assert.deepEqual(sent(), []);
+      await until(() => sent().length === 1, "the urgent one gets through");
+      assert.deepEqual(events(sent()[0]), [{ title: "fire", urgent: true }]);
+      await pause(5_000);
+      assert.equal(sent().length, 1);
+      assert.equal(state("night").pending.length, 2);
+      add("night", [], code);
+      await until(() => sent().length === 2, "the rest arrives");
+      assert.deepEqual(events(sent()[1]).map(({ title }) => title), ["first", "second"]);
+    }),
+
+    t.test("the last one takes along what waited", async () => {
+      const { add, until, sent, row } = stage();
+      const clock = (minutes) => new Date(Date.now() + minutes * 60_000).toTimeString().slice(0, 5);
+      add("last", ["--times", "1", "--quiet", `${clock(-60)}-${clock(60)}`], `
+        console.log("early"); console.log('{"title":"fire","urgent":true}'); setInterval(() => {}, 1000);`);
+      await until(() => row("last")?.finished, "it is done");
+      assert.deepEqual(events(sent()[0]).map(({ title }) => title), ["early", "fire"]);
     }),
 
     t.test("it carries on when the folder it was started in is deleted", async () => {

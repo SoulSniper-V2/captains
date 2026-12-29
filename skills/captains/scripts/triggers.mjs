@@ -4,6 +4,8 @@
  * happened, and wakes the thread it belongs to. Nothing runs a model until then.
  *
  *   triggers.mjs add <name> --title "Priya emails you" --do "what to do" [--every 60 | --once] -- <command>
+ *     --times 1                        stops by itself after it woke you that often
+ *     --quiet 23:00-08:00              holds what happens then for the morning
  *   triggers.mjs try -- <command>      runs it once and shows what would count
  *   triggers.mjs list | test | log | off | on | rm <name>
  *
@@ -100,13 +102,14 @@ export function readEvent(line) {
   if (text === "") return null;
   if (text.startsWith("{")) {
     try {
-      const { id, title, text: body, from, url, ...rest } = JSON.parse(text);
+      const { id, title, text: body, from, url, urgent, ...rest } = JSON.parse(text);
       const event = {
         id: word(id, 300),
         title: word(title, 300).replace(/\s+/gu, " "),
         from: word(from, 200),
         text: word(body, 6_000),
         url: /^https?:\/\//u.test(word(url, 2_000)) ? word(url, 2_000) : "",
+        urgent: urgent === true || "",
         more: Object.keys(rest).length > 0 ? cut(JSON.stringify(rest), 4_000) : "",
       };
       if (!event.title) event.title = cut(event.text.split("\n")[0] || event.more || "Something", 300);
@@ -116,6 +119,35 @@ export function readEvent(line) {
     }
   }
   return { title: cut(text.replace(/\s+/gu, " "), 300), ...(text.length > 300 ? { text: cut(text, 6_000) } : {}) };
+}
+
+// ---- Quiet hours -----------------------------------------------------------------------------
+
+/** "23:00-08:00", and a time zone for a machine that is somewhere else. */
+export function readQuiet(text) {
+  const [, from, to, zone] = /^((?:[01]?\d|2[0-3]):[0-5]\d)-((?:[01]?\d|2[0-3]):[0-5]\d)(?: +(\S+))?$/u.exec(text.trim()) ?? [];
+  if (from === undefined || minutesOf(from) === minutesOf(to)) return null;
+  try {
+    if (zone) new Intl.DateTimeFormat("en-GB", { timeZone: zone });
+  } catch {
+    return null;
+  }
+  return { from: from.padStart(5, "0"), to: to.padStart(5, "0"), ...(zone ? { zone } : {}) };
+}
+
+const minutesOf = (clock) => {
+  const [hours, minutes] = clock.split(":").map(Number);
+  return hours * 60 + minutes;
+};
+
+/** Also over midnight. */
+export function isQuiet(quiet, time) {
+  if (!quiet) return false;
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...(quiet.zone ? { timeZone: quiet.zone } : {}),
+  }).format(time);
+  const [at, from, to] = [clock, quiet.from, quiet.to].map(minutesOf);
+  return from < to ? at >= from && at < to : at >= from || at < to;
 }
 
 /**
@@ -253,8 +285,13 @@ class Watcher {
     return kindOf(this.trigger);
   }
 
+  /** It woke the captain as often as it should. */
+  get isUsedUp() {
+    return this.trigger.stopAt !== undefined && this.state.fired >= this.trigger.stopAt;
+  }
+
   add(events) {
-    if (events.length === 0) return;
+    if (events.length === 0 || this.isUsedUp) return;
     const { state } = this;
     state.pending.push(...events);
     const over = state.pending.length - HELD;
@@ -381,6 +418,13 @@ class Watcher {
     }
   }
 
+  /** For good, but it stays on show for a day like anything that is done. */
+  finish() {
+    this.stop();
+    this.child = null;
+    Object.assign(this.state, { finished: true, pending: [], missed: 0, fails: 0, error: null });
+  }
+
   end() {
     this.stop();
     this.child = null;
@@ -420,6 +464,13 @@ class Watcher {
     const isTrouble = state.fails >= TROUBLE_AFTER && !state.told;
     const isSettled = now() - this.lastAt >= SETTLE || now() - this.firstAt >= SETTLE_AT_MOST;
     if (!isTrouble && (state.pending.length === 0 || !isSettled)) return;
+    const isHushed = isQuiet(trigger.quiet, now());
+    if (isHushed && !state.pending.some((event) => event.urgent)) {
+      this.waiting = `Quiet until ${trigger.quiet.to}`;
+      // The wait for a busy captain starts after the quiet hours, not in them.
+      if (state.pending.length > 0) this.firstAt = now();
+      return;
+    }
     const rest = this.rest();
     if (rest > 0) {
       this.waiting = `Fired ${trigger.max} times in an hour. The rest comes in ${span(rest)}`;
@@ -427,20 +478,24 @@ class Watcher {
     }
     this.isSending = true;
     try {
-      if (isTrouble) {
+      if (isTrouble && !isHushed) {
         this.waiting = await this.send(troubleText(trigger, state.error ?? ""));
         if (this.waiting === null) state.told = true;
       } else {
-        const events = [...state.pending];
-        this.waiting = await this.send(wakeText(trigger, events, { missed: state.missed }));
+        // Only what is urgent gets through at night. The last time takes everything along.
+        const isPart = isHushed && state.fired + 1 !== trigger.stopAt;
+        const events = state.pending.filter((event) => !isPart || event.urgent);
+        const missed = isPart ? 0 : state.missed;
+        this.waiting = await this.send(wakeText(trigger, events, { missed }));
         if (this.waiting === null) {
-          state.pending = state.pending.slice(events.length);
-          state.missed = 0;
+          state.pending = state.pending.filter((event) => !events.includes(event));
+          state.missed -= missed;
           state.fired += 1;
           state.lastFiredAt = now();
           state.lastEvent = events.at(-1);
           this.firstAt = state.pending.length > 0 ? now() : 0;
           note(`${this.name}: woke ${trigger.thread} with ${events.length}`);
+          if (this.isUsedUp) this.finish();
         }
       }
       if (this.waiting !== null) {
@@ -499,6 +554,7 @@ class Watcher {
       thread: trigger.thread,
       kind: this.kind,
       every: trigger.every ?? null,
+      left: trigger.stopAt === undefined ? null : Math.max(0, trigger.stopAt - state.fired),
       on: !trigger.off,
       finished: state.finished && state.pending.length === 0,
       fired: state.fired,
@@ -570,7 +626,7 @@ function runLookout() {
       const trigger = present.has(name) ? readTrigger(name) : null;
       if (trigger !== null && JSON.stringify(trigger) === JSON.stringify(watcher.trigger)) continue;
       const isSame = trigger !== null && JSON.stringify(trigger.run) === JSON.stringify(watcher.trigger.run)
-        && trigger.every === watcher.trigger.every && !trigger.off && !watcher.trigger.off;
+        && trigger.every === watcher.trigger.every && trigger.since === watcher.trigger.since && !trigger.off && !watcher.trigger.off;
       if (isSame) {
         watcher.trigger = trigger;
         continue;
@@ -787,7 +843,7 @@ function readFlags(args) {
     const flag = /^--([a-z0-9-]+)$/u.exec(own[index])?.[1];
     if (flag === undefined) words.push(own[index]);
     else if (flag === "once" || flag === "json") flags[flag] = true;
-    else if (!["title", "do", "every", "max", "thread", "seconds", "t3"].includes(flag)) fail(`There is no --${flag}.`);
+    else if (!["title", "do", "every", "max", "times", "quiet", "thread", "seconds", "t3"].includes(flag)) fail(`There is no --${flag}.`);
     else flags[flag] = own[++index] ?? fail(`--${flag} needs a value.`);
   }
   return { flags, words, run: at < 0 ? [] : args.slice(at + 1) };
@@ -830,9 +886,14 @@ async function add([name], flags, run) {
   if (every !== null && !(every >= 5)) fail("--every is in seconds, at least 5.");
   const max = Number(flags.max ?? 12);
   if (!(max >= 1)) fail("--max is how often it may wake you in an hour.");
+  const times = flags.times === undefined ? null : Number(flags.times);
+  if (times !== null && !(Number.isInteger(times) && times >= 1)) fail("--times is how often it wakes you before it stops, at least 1.");
+  if (times !== null && flags.once) fail("--once ends with its program, so it needs no --times.");
+  const quiet = flags.quiet === undefined ? null : readQuiet(flags.quiet);
+  if (flags.quiet !== undefined && quiet === null) fail('--quiet is from when to when: 23:00-08:00, or "23:00-08:00 Asia/Baku"');
   const trigger = {
     name, title: cut(flags.title.replace(/\s+/gu, " ").trim(), 120), do: cut(flags.do.trim(), 6_000), thread, run,
-    ...(every === null ? {} : { every }), ...(flags.once ? { once: true } : {}), max, t3: command,
+    ...(every === null ? {} : { every }), ...(flags.once ? { once: true } : {}), ...(quiet === null ? {} : { quiet }), max, t3: command,
     ...(process.env.T3CODE_HOME ? { t3Home: process.env.T3CODE_HOME } : {}), off: false,
     // The lookout may have been started from somewhere with other tools. What worked in a try works there too.
     path: process.env.PATH,
@@ -843,9 +904,16 @@ async function add([name], flags, run) {
   if (before !== null && before.thread !== thread) fail(`Another thread has a trigger called ${name}. Take another name.`);
   const seen = await t3(trigger, ["thread", "show", thread, "--json", "--messages", "0"]);
   if (!seen.ok) fail(`T3 Code can't be reached, or has no such thread: ${seen.problem}`);
-  // The same program, run the same way, keeps what it saw. Another one starts over.
-  if (before === null || JSON.stringify(before.run) !== JSON.stringify(run) || flags.once || kindOf(before) !== kindOf(trigger))
-    fs.rmSync(path.join(folder(name), "state.json"), { force: true });
+  // The same program, run the same way, keeps what it saw. Another one starts over, and so does one that was done.
+  const stateFile = path.join(folder(name), "state.json");
+  const state = readJson(stateFile);
+  const isNew = before === null || JSON.stringify(before.run) !== JSON.stringify(run) || flags.once
+    || kindOf(before) !== kindOf(trigger) || state?.finished === true;
+  if (isNew) fs.rmSync(stateFile, { force: true });
+  // Tells the lookout to start over too, also when nothing else is different.
+  trigger.since = isNew ? now() : before.since;
+  // Counted from here, so changing a trigger that fired before doesn't end it.
+  if (times !== null) trigger.stopAt = (isNew ? 0 : (state?.fired ?? 0)) + times;
   writeJson(path.join(folder(name), "trigger.json"), trigger);
   await ensureLookout();
   console.log(`On. It wakes thread ${thread}. To show it to the user, put this in your reply:\n\n\`\`\`trigger\n${name}\n\`\`\``);
