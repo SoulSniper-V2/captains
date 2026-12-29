@@ -166,6 +166,10 @@ test("the lookout", together, async (t) => {
       await pause(3_000);
       assert.equal(fs.readFileSync(at("runs"), "utf8"), "x");
       assert.match(run("list"), /build {2}done/u);
+      // The same program as a check starts over, instead of staying done.
+      add("build", ["--every", "5"], fs.readFileSync(at("build.mjs"), "utf8"));
+      await until(() => fs.readFileSync(at("runs"), "utf8").length > 1, "it runs again");
+      assert.match(run("list"), /build {2}on/u);
     }),
 
     t.test("a broken trigger says so once", async () => {

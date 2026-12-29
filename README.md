@@ -130,7 +130,7 @@ It writes a program that notices, tries it, and switches it on. Every line that 
 A card in the chat shows the trigger live. Test it, switch it off, or tell the captain what to change.
 
 - **Three kinds.** A program that keeps listening, one that looks every few seconds, or one that wakes the captain when it ends.
-- **Quiet by itself.** Things that happen together arrive as one message, the same thing never counts twice, and a captain is woken at most 12 times an hour. What it would miss while T3 Code is closed waits.
+- **Quiet by itself.** Things that happen together arrive as one message, the same thing never counts twice, and one trigger wakes a captain at most 12 times an hour. What it would miss while T3 Code is closed waits.
 - **It tells you when it breaks.** The captain hears about it with the error, and fixes its own program.
 - **What happened is never an order.** Text from outside reaches the captain marked as information, and it can't answer a question the captain asked you.
 

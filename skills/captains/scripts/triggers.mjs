@@ -213,6 +213,8 @@ const launch = ([command, ...args], options) =>
     ? spawn(command, { ...options, shell: true, detached: !WINDOWS })
     : spawn(command, args, { ...options, shell: /\.(?:cmd|bat)$/iu.test(command), detached: !WINDOWS });
 
+const kindOf = (trigger) => (trigger.once ? "once" : trigger.every ? "every" : "stream");
+
 const fresh = () => ({
   learned: false, seen: [], last: [], pending: [], missed: 0, wakes: [], fired: 0, tests: 0,
   lastFiredAt: 0, lastEvent: null, fails: 0, error: null, told: false, started: 0, finished: false,
@@ -241,7 +243,7 @@ class Watcher {
   }
 
   get kind() {
-    return this.trigger.once ? "once" : this.trigger.every ? "every" : "stream";
+    return kindOf(this.trigger);
   }
 
   add(events) {
@@ -814,8 +816,8 @@ async function add([name], flags, run) {
   if (before !== null && before.thread !== thread) fail(`Another thread has a trigger called ${name}. Take another name.`);
   const seen = await t3(trigger, ["thread", "show", thread, "--json", "--messages", "0"]);
   if (!seen.ok) fail(`T3 Code can't be reached, or has no such thread: ${seen.problem}`);
-  // The same program keeps what it saw. Another one starts over.
-  if (before === null || JSON.stringify(before.run) !== JSON.stringify(run) || flags.once)
+  // The same program, run the same way, keeps what it saw. Another one starts over.
+  if (before === null || JSON.stringify(before.run) !== JSON.stringify(run) || flags.once || kindOf(before) !== kindOf(trigger))
     fs.rmSync(path.join(folder(name), "state.json"), { force: true });
   writeJson(path.join(folder(name), "trigger.json"), trigger);
   await ensureLookout();

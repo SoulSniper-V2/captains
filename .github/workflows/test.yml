@@ -107,5 +107,7 @@ jobs:
           grep -F "T3 Code $T3CODE →" install.log
           test -f ~/t3code-captains/dist/index.html
           test -f ~/.t3/userdata/themes/moonlight.json
+          diff -r skills/captains ~/.agents/skills/captains
+          node ~/.agents/skills/captains/scripts/triggers.mjs list | grep "No triggers yet"
       - name: Install again
         run: ./install.sh
