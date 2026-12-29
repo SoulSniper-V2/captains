@@ -1,5 +1,6 @@
 import { type CSSProperties, useState } from "react";
 
+import { cn } from "~/lib/utils";
 import { AURA_FRAMES, AURA_GRID, auraLevel, auraSheet } from "./aura";
 import type { CaptainPresence } from "./captains.logic";
 import "./captains.css";
@@ -8,16 +9,25 @@ import "./captains.css";
 const FACE = 14;
 const SPREAD = `${((FACE - AURA_GRID) / 2 / FACE) * 100}%`;
 
-function Field(props: { readonly kind: Parameters<typeof auraSheet>[0]; readonly play: string }) {
+function Field(props: {
+  readonly kind: Parameters<typeof auraSheet>[0];
+  readonly play: string;
+  /** In front of the face, and brighter than it. */
+  readonly isInFront?: boolean;
+}) {
   const sheet = auraSheet(props.kind);
   return (
     <span
       aria-hidden
-      className="pointer-events-none absolute overflow-hidden"
+      className={cn("pointer-events-none absolute overflow-hidden", props.isInFront && "z-10")}
       style={{ inset: SPREAD }}
     >
       <span
-        className={`absolute inset-y-0 left-0 bg-(--captain-hue) ${props.play}`}
+        className={cn(
+          "absolute inset-y-0 left-0 bg-(--captain-hue)",
+          props.isInFront && "dark:bg-[color-mix(in_oklab,var(--captain-hue)_30%,white)]",
+          props.play,
+        )}
         style={
           {
             width: `${AURA_FRAMES * 100}%`,
@@ -33,11 +43,14 @@ function Field(props: { readonly kind: Parameters<typeof auraSheet>[0]; readonly
 
 /**
  * Draws behind a face of the same size, in the `--captain-hue` around it: an aura while the captain
- * or its threads work, larger the more of them do, and one ring when the work ends.
+ * or its threads work, larger the more of them do, one ring when the work ends, and lightning when
+ * a trigger wakes it.
  */
 export function CaptainAura(props: {
   readonly presence: CaptainPresence;
   readonly runningThreads: number;
+  /** Counts up each time a trigger fires. */
+  readonly strikes: number;
   readonly motion: boolean;
 }) {
   const { presence, motion } = props;
@@ -47,9 +60,20 @@ export function CaptainAura(props: {
     setBefore(presence);
     if (before === "working" && presence !== "attention") setFinished(finished + 1);
   }
-  if (presence === "working")
-    return (
-      <Field kind={auraLevel(props.runningThreads)} play={motion ? "captain-aura" : "opacity-50"} />
-    );
-  return finished > 0 && motion ? <Field key={finished} kind="burst" play="captain-burst" /> : null;
+  const [first] = useState(props.strikes);
+  return (
+    <>
+      {presence === "working" ? (
+        <Field
+          kind={auraLevel(props.runningThreads)}
+          play={motion ? "captain-aura" : "opacity-50"}
+        />
+      ) : finished > 0 && motion ? (
+        <Field key={`burst:${finished}`} kind="burst" play="captain-burst" />
+      ) : null}
+      {props.strikes > first && motion ? (
+        <Field key={`strike:${props.strikes}`} kind="strike" play="captain-bolt" isInFront />
+      ) : null}
+    </>
+  );
 }

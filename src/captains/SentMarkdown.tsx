@@ -5,6 +5,8 @@ import { cn } from "~/lib/utils";
 import ChatMarkdown from "../ChatMarkdown";
 import { splitAgentNote } from "./cards";
 
+export { WakeRow } from "./TriggerViews";
+
 /** T3 Code's own message text. What the sidebar adds for the agent stays folded under it. */
 export default function SentMarkdown(props: ComponentProps<typeof ChatMarkdown>) {
   const [isOpen, setIsOpen] = useState(false);

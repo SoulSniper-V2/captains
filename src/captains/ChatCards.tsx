@@ -22,6 +22,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { MoveIn } from "./MoveIn";
 import { PixelAvatar } from "./PixelAvatar";
 import { open, useCaptainList } from "./requests";
+import { TriggerCard } from "./TriggerViews";
 import { useCaptainActions } from "./useCaptainActions";
 
 interface CardProps {
@@ -39,6 +40,8 @@ export function ChatCardView(props: CardProps & { readonly card: ChatCard }) {
       return <DraftCard {...props} draft={card.draft} />;
     case "machine":
       return <MachineCard {...props} name={card.name} />;
+    case "trigger":
+      return <TriggerCard threadRef={props.threadRef} name={card.name} />;
     case "learned":
       return <Learned {...props} lesson={card.lesson} />;
   }

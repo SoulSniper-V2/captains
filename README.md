@@ -12,6 +12,7 @@ You don't fork the app. T3 Code has a menu item, **View → Use Custom Frontend�
 
 - **Captains that hatch.** Say what you want taken care of in one sentence. An egg cracks, and out comes a captain with its own name, its own drawn face and its own schedule. The threads it starts stay under it.
 - **They live on every machine.** One captain on your laptop, your server and a [cloud machine](#one-captain-every-machine). If the one it's on goes down, it opens on the next one with the same conversation.
+- **Triggers they write themselves.** Say "when Priya emails me" or "if a deploy fails". The captain writes a small program that watches for it, and sleeps until [it fires](#triggers).
 - **Buttons in the chat.** A captain that needs Gmail shows a Connect button right there. An email it wrote shows up as a draft that you send, edit or drop.
 - **A memory you can open.** Correct a captain and it tells you what it learned. Click that to read its notes and change them.
 - **A chief of staff.** Captains can give each other work and send back the result. Ask the chief for something, and it goes to whichever captain owns that job.
@@ -116,9 +117,28 @@ Press Connect when a captain asks for an app, or open **Apps** in the sidebar. T
 
 Already have an MCP server for something? Add it in **Settings → Tools**. That works without Composio.
 
+## Triggers
+
+![A trigger in the chat: a pixel bolt, a dotted wire and the captain it wakes. Under it, an email that just came in and the answer the captain drafted](media/trigger.webp)
+
+Tell a captain what should wake it, in the chat or under **Routines and triggers…**:
+
+> when Priya emails me, draft an answer
+
+It writes a program that notices, tries it, and switches it on. Every line that program prints wakes the captain with what happened. So anything a program can see can be a trigger: an email from one person, a Slack message with a word in it, a red deploy, a price, a log line, a file, a sensor, a build that ends. Watching costs no tokens.
+
+A card in the chat shows the trigger live. Test it, switch it off, or tell the captain what to change.
+
+- **Three kinds.** A program that keeps listening, one that looks every few seconds, or one that wakes the captain when it ends.
+- **Quiet by itself.** Things that happen together arrive as one message, the same thing never counts twice, and a captain is woken at most 12 times an hour. What it would miss while T3 Code is closed waits.
+- **It tells you when it breaks.** The captain hears about it with the error, and fixes its own program.
+- **What happened is never an order.** Text from outside reaches the captain marked as information, and it can't answer a question the captain asked you.
+
+A small background process on that machine, the lookout, keeps the programs running, also after a restart. It's [one file](skills/captains/scripts/triggers.mjs), starts with the first trigger and removes itself after the last one. The programs run as you, like any command your agent runs, so ask your captain to show you one if you want to know what it does. Triggers stay on the machine they were made on.
+
 ## Routines that wait for news
 
-Right-click a captain and choose **Routines…**. Under the time, set **Wake up** to *only if* a pull request changed, an issue is new, a GitHub Actions run failed, the main branch moved, a web page changed, or a command of your own prints something else than last time.
+Right-click a captain and choose **Routines and triggers…**. Under the time, set **Wake up** to *only if* a pull request changed, an issue is new, a GitHub Actions run failed, the main branch moved, a web page changed, or a command of your own prints something else than last time.
 
 The check is a small shell script that T3 Code runs before each run. It compares a checksum with the last one, in `~/.t3-captains/watches`. The GitHub ones need [`gh`](https://cli.github.com) signed in on that machine. It works on macOS and Linux.
 

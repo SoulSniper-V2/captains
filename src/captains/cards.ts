@@ -22,6 +22,7 @@ export type ChatCard =
       readonly link: string | null;
     }
   | { readonly kind: "machine"; readonly name: string }
+  | { readonly kind: "trigger"; readonly name: string }
   | { readonly kind: "draft"; readonly draft: Draft }
   | { readonly kind: "learned"; readonly lesson: string };
 
@@ -83,7 +84,7 @@ export function readDraft(body: string): Draft {
   };
 }
 
-const MAY_HOLD_CARD = /captains#|connect\.composio\.dev\/link\/|draft|\*\*Learned/u;
+const MAY_HOLD_CARD = /captains#|connect\.composio\.dev\/link\/|draft|[`~]{3} *trigger|\*\*Learned/u;
 
 /** Splits a message at its cards. `isDone` is false while the message still grows. */
 export function readChat(message: string, isDone = true): ReadonlyArray<ChatPart> {
@@ -108,9 +109,13 @@ export function readChat(message: string, isDone = true): ReadonlyArray<ChatPart
       const closes = (entry: string) =>
         new RegExp(`^ {0,3}${mark[0]}{${mark.length},}\\s*$`, "u").test(entry);
       const end = lines.findIndex((entry, index) => index > at && closes(entry));
-      const isDraft = fence[2]!.toLowerCase() === "draft";
+      const language = fence[2]!.toLowerCase();
+      const isDraft = language === "draft";
+      const trigger = language === "trigger" ? lines[at + 1]?.trim() : undefined;
       // Half a draft has no buttons to press yet, so it stays a code block until it is whole.
       if (isDraft && end > 0) add({ kind: "draft", draft: readDraft(lines.slice(at + 1, end).join("\n")) });
+      else if (trigger && end > 0 && /^[a-z0-9][a-z0-9-]{0,39}$/u.test(trigger))
+        add({ kind: "trigger", name: trigger });
       else text.push(...lines.slice(at, end < 0 ? undefined : end + 1));
       if (end < 0) break;
       at = end;

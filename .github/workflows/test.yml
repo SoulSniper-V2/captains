@@ -51,6 +51,25 @@ jobs:
           # Only the interface. Some of T3 Code's own packages don't pass on their own.
           if grep '^src/' types.log; then exit 1; fi
 
+  triggers:
+    name: Triggers on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/triggers.test.mjs
+      - name: The background service
+        run: node --test tests/service.test.mjs
+        env:
+          CAPTAINS_SERVICE_TEST: "1"
+
   # With the real app installed, and no version passed.
   desktop:
     name: Install on ${{ matrix.os }}
