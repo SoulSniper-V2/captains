@@ -272,6 +272,11 @@ class Watcher {
     state.started = startedAt;
     if (this.kind === "once") this.save();
     const env = { ...process.env, TRIGGER_NAME: this.name, TRIGGER_DIR: folder(this.name) };
+    if (trigger.path) {
+      // Windows says "Path", and two spellings of it would fight.
+      for (const key of Object.keys(env)) if (key.toUpperCase() === "PATH") delete env[key];
+      env.PATH = trigger.path;
+    }
     // Set when the desktop app itself is our Node. Its children are none of that.
     delete env.ELECTRON_RUN_AS_NODE;
     const options = { cwd: folder(this.name), env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true };
@@ -800,6 +805,8 @@ async function add([name], flags, run) {
     name, title: cut(flags.title.replace(/\s+/gu, " ").trim(), 120), do: cut(flags.do.trim(), 6_000), thread, run,
     ...(every === null ? {} : { every }), ...(flags.once ? { once: true } : {}), max, t3: command,
     ...(process.env.T3CODE_HOME ? { t3Home: process.env.T3CODE_HOME } : {}), off: false,
+    // The lookout may have been started from somewhere with other tools. What worked in a try works there too.
+    path: process.env.PATH,
     // The usual place, and the folder that this thread's own one is in.
     scratch: [...new Set([path.join(process.env.T3CODE_HOME ?? path.join(os.homedir(), ".t3"), "scratch"), path.dirname(process.cwd())])],
   };

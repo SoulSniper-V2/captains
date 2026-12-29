@@ -47,12 +47,15 @@ if (process.argv[3] === "show") {
   const thread = (state) => fs.writeFileSync(at("thread.json"), JSON.stringify({ thread: state }));
   thread({ status: "idle", pendingRequestCount: 0 });
   const env = { ...process.env, CAPTAINS_HOME: at("home"), CAPTAINS_NO_SERVICE: "1", CAPTAINS_TICK: "100", T3CODE_THREAD_ID: "thread-1" };
-  const run = (...args) => execFileSync(process.execPath, [SCRIPT, ...args], { env, cwd: at("thread"), encoding: "utf8" });
+  const runWith = (more, ...args) => execFileSync(process.execPath, [SCRIPT, ...args], { env: { ...env, ...more }, cwd: at("thread"), encoding: "utf8" });
+  const run = (...args) => runWith({}, ...args);
   const read = (...parts) => (fs.existsSync(at(...parts)) ? fs.readFileSync(at(...parts), "utf8") : "");
   const sent = () => read("sent.jsonl").split("\n").filter(Boolean).map((line) => JSON.parse(line).text);
   return {
     at,
     run,
+    runWith,
+    t3,
     sent,
     thread,
     /** Adds a trigger whose program is this code. */
@@ -173,6 +176,18 @@ test("the lookout", together, async (t) => {
       assert.match(sent()[0], /sign in again/u);
       await pause(8_000);
       assert.equal(sent().length, 1);
+    }),
+
+    t.test("a program finds the tools that its captain has, whoever started the lookout", async () => {
+      const { add, at, runWith, t3, until, sent } = stage();
+      add("first", [], `setInterval(() => {}, 1000);`);
+      fs.mkdirSync(at("tools"));
+      fs.writeFileSync(at("tools", windows ? "mytool.cmd" : "mytool"), windows ? "@echo found it\r\n" : "#!/bin/sh\necho found it\n", { mode: 0o755 });
+      const key = Object.keys(process.env).find((name) => name.toUpperCase() === "PATH");
+      runWith({ [key]: at("tools") + path.delimiter + process.env[key] },
+        "add", "second", "--title", "second fires", "--do", "Tell me", "--t3", t3, "--once", "--", "mytool");
+      await until(() => sent().length === 1, "the tool runs");
+      assert.match(sent()[0], /found it/u);
     }),
 
     t.test("a noisy trigger wakes the captain only so often, and loses nothing", async () => {

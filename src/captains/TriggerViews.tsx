@@ -232,12 +232,15 @@ export function TriggerCard(props: {
   );
 }
 
+/** "Maya Chen" from "Maya Chen <maya@example.com>". */
+const senderName = (from: string) => /^"?([^"<]+?)"?\s*<[^>]*>$/u.exec(from)?.[1] ?? from;
+
 function EventLine({ event }: { readonly event: TriggerEvent }) {
   const body = event.text !== null && event.text !== event.title ? event.text : null;
   return (
     <li className="grid gap-0.5 border-border/50 border-t px-3 py-2 first:border-t-0">
       <span className="flex min-w-0 items-baseline gap-2">
-        <span className="min-w-0 flex-1 truncate text-foreground text-sm" dir="auto">
+        <span className="line-clamp-2 min-w-0 flex-1 text-foreground text-sm" dir="auto">
           {event.url ? (
             <a
               href={event.url}
@@ -252,8 +255,12 @@ function EventLine({ event }: { readonly event: TriggerEvent }) {
           )}
         </span>
         {event.from ? (
-          <span className="max-w-[45%] shrink-0 truncate text-muted-foreground text-xs" dir="auto">
-            {event.from}
+          <span
+            className="max-w-[40%] shrink-0 truncate text-muted-foreground text-xs"
+            dir="auto"
+            title={event.from}
+          >
+            {senderName(event.from)}
           </span>
         ) : null}
       </span>
