@@ -90,7 +90,7 @@ import {
 } from "./sidebarDrag";
 import { type ArrangedSidebar, type RowStyle, useSidebarOptions } from "./sidebarOptions";
 import { LOOK_COLORS } from "./sprites";
-import { TriggerLoader, useBoards } from "./triggers";
+import { liveTriggersOf, TriggerLoader, useBoards } from "./triggers";
 import { useCaptainActions } from "./useCaptainActions";
 
 type Thread = EnvironmentThreadShell;
@@ -288,6 +288,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
   const views = useThreadViews(props.threads, partition);
   const routines = useRoutines(props.connectedEnvironmentIds);
   const strikes = useBoards((state) => state.strikes);
+  const boards = useBoards((state) => state.boards);
   const lastVisited = useLastVisited();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const actions = useCaptainActions();
@@ -688,7 +689,14 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     />
   );
   const mood = (captain: Captain) =>
-    options.motion ? moodOf(captainPresence(captain), activityOf(captain.thread), now) : undefined;
+    options.motion
+      ? moodOf(
+          captainPresence(captain),
+          activityOf(captain.thread),
+          now,
+          liveTriggersOf(boards, captain.bodies).length > 0,
+        )
+      : undefined;
 
   const running = (captain: Captain) =>
     captain.workers.filter((worker) => presenceOf(worker) === "working").length;

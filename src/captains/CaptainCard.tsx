@@ -15,7 +15,7 @@ import {
 } from "./captains.logic";
 import { Homes } from "./Homes";
 import { type Mood, PixelAvatar } from "./PixelAvatar";
-import { triggersOf, useBoards } from "./triggers";
+import { liveTriggersOf, useBoards } from "./triggers";
 
 type Thread = EnvironmentThreadShell;
 
@@ -69,10 +69,18 @@ function useLatest(thread: Thread): { words: string | null; doing: string | null
 }
 
 const ASLEEP_AFTER_MS = 12 * 60 * 60 * 1000;
+/** One that a trigger wakes has nothing to do until then. */
+const DOZES_AFTER_MS = 60 * 1000;
 
-export function moodOf(presence: CaptainPresence, lastActive: string, now: number): Mood {
+export function moodOf(
+  presence: CaptainPresence,
+  lastActive: string,
+  now: number,
+  hasTrigger = false,
+): Mood {
   if (presence === "attention" || presence === "working") return presence;
-  return presence === "idle" && now - Date.parse(lastActive) > ASLEEP_AFTER_MS ? "asleep" : "awake";
+  const after = hasTrigger ? DOZES_AFTER_MS : ASLEEP_AFTER_MS;
+  return presence === "idle" && now - Date.parse(lastActive) > after ? "asleep" : "awake";
 }
 
 export function nextRunLabel(at: string, now: number): string {
@@ -105,9 +113,7 @@ export function CaptainCard(props: {
   const isBusy = props.presenceOf(captain.thread) === "working";
   const crew = captain.workers;
   const boards = useBoards((state) => state.boards);
-  const listensTo = triggersOf(boards, captain.bodies).filter(
-    ({ isOn, isFinished }) => isOn && !isFinished,
-  );
+  const listensTo = liveTriggersOf(boards, captain.bodies);
   return (
     <div className="flex w-64 min-w-0 flex-col gap-2.5 px-1 py-2 text-xs">
       <div className="flex items-center gap-3">
