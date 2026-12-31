@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { AURA_FRAMES, strikeFrame } from "./aura";
+import { moodOf } from "./CaptainCard";
 import { captainBrief } from "./captains.logic";
 import { readChat, splitAgentNote } from "./cards";
 import { ThreadId } from "./contracts";
@@ -74,6 +75,18 @@ describe("the list of triggers", () => {
     expect(isLookingOut(board, at + 30_000)).toBe(true);
     expect(isLookingOut(board, at + 300_000)).toBe(false);
     expect(readBoard("nothing")).toBeNull();
+  });
+});
+
+describe("a captain with a trigger", () => {
+  it("dozes off when it has nothing to do, and wakes for you and for work", () => {
+    const at = "2026-01-01T00:00:00.000Z";
+    const after = (minutes: number) => Date.parse(at) + minutes * 60_000;
+    expect(moodOf("idle", at, after(1), true)).toBe("awake");
+    expect(moodOf("idle", at, after(2), true)).toBe("asleep");
+    expect(moodOf("idle", at, after(2))).toBe("awake");
+    expect(moodOf("working", at, after(2), true)).toBe("working");
+    expect(moodOf("unread", at, after(2), true)).toBe("awake");
   });
 });
 

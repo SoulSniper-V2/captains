@@ -189,7 +189,8 @@ export function TriggerCard(props: {
         {captain ? (
           <PixelAvatar
             look={captain.look}
-            mood={isStruck ? "attention" : isLive ? "awake" : "asleep"}
+            // The program watches, so the captain needn't.
+            mood={isStruck ? "attention" : "asleep"}
             className="size-9"
           />
         ) : null}

@@ -246,6 +246,10 @@ export const triggersOf = (
       .map((trigger) => ({ ...trigger, environmentId })),
   );
 
+/** Those that can still wake it. */
+export const liveTriggersOf = (boards: Boards["boards"], bodies: Captain["bodies"]) =>
+  triggersOf(boards, bodies).filter(({ isOn, isFinished }) => isOn && !isFinished);
+
 export const useStrikes = (environmentId: EnvironmentId, thread: ThreadId) =>
   useBoards((state) => state.strikes[placeOf(environmentId, thread)] ?? 0);
 
