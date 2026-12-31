@@ -35,7 +35,6 @@ import { requestConfirmDialog } from "../../confirmDialog";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { readLocalApi } from "../../localApi";
-import { groupIconColor } from "../../projectIconColors";
 import { useUiStateStore } from "../../uiStateStore";
 import { ProjectFavicon, ThreadGroupIcon } from "../ProjectFavicon";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
@@ -319,8 +318,9 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     return section.group?.icon ?? (chosen ? { kind: "lucide", ...chosen } : undefined);
   };
   const colorOf = (section: Section) => {
-    const color = options.icons ? groupIconColor(iconOf(section)) : undefined;
-    return color ? LOOK_COLORS[color] : null;
+    const icon = options.icons ? iconOf(section) : undefined;
+    // An emoji has no color.
+    return icon && icon.kind !== "emoji" ? LOOK_COLORS[icon.color] : null;
   };
   const styleOf = (key: string): RowStyle => prefsOf(key).rows ?? options.rows;
 
