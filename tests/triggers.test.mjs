@@ -374,6 +374,17 @@ test("the lookout", together, async (t) => {
       assert.deepEqual([wakes().used, wakes().limit], [2, 2]);
     }),
 
+    t.test("removing one clears its folder, also while its program still writes there", async () => {
+      const { add, at, until, sent, run } = stage();
+      const dir = at("home", "triggers", "busy");
+      // It writes without a pause, so files turn up between removing the last one and the folder.
+      add("busy", [], `import fs from "node:fs"; console.log("hi");
+        setTimeout(() => { for (let id = 0; ; id++) try { fs.writeFileSync(process.env.TRIGGER_DIR + "/late" + (id % 50), "x"); } catch {} }, 500);`);
+      await until(() => sent().length === 1 && fs.existsSync(path.join(dir, "late0")), "it runs");
+      run("rm", "busy");
+      assert.ok(!fs.existsSync(dir));
+    }),
+
     t.test("a captain can't raise its own limit", async () => {
       const { add, at, t3, until, sent, run, wakes, pick } = stage();
       const code = `let id = 0; setInterval(() => console.log(JSON.stringify({ id: ++id, title: "n" + id })), 5000);`;

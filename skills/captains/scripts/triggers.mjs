@@ -903,20 +903,25 @@ function fail(text) {
 }
 
 /**
- * Without its trigger.json the lookout stops the program. Windows keeps the folder until then, and
- * `rmSync` on the folder itself would fail there before it removes a single file.
+ * Without its trigger.json the lookout stops the program. Until then the program may still write
+ * here, and Windows keeps what it has open, so the rest is tried again for ten seconds.
  */
 function removeFolder(dir) {
-  fs.rmSync(path.join(dir, "trigger.json"), { force: true });
-  for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
-  const again = (tries) => {
+  const own = path.join(dir, "trigger.json");
+  fs.rmSync(own, { force: true });
+  const sweep = (tries) => {
+    // Somebody added it again.
+    if (fs.existsSync(own)) return;
     try {
+      for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
       fs.rmdirSync(dir);
-    } catch {
-      if (tries > 0 && fs.existsSync(dir)) setTimeout(again, 250, tries - 1);
+    } catch (error) {
+      if (!fs.existsSync(dir)) return;
+      if (tries > 0) setTimeout(sweep, 250, tries - 1);
+      else note(`${dir} is off, but could not be removed: ${error.message}`);
     }
   };
-  again(40);
+  sweep(40);
 }
 
 function act(what, name) {
