@@ -4,10 +4,12 @@ import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 
 import { cn } from "~/lib/utils";
+import { useEnvironments } from "../../state/environments";
 import ChatMarkdown from "../ChatMarkdown";
 import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import "./captains.css";
 import { type Captain, isCaptainAt } from "./captains.logic";
@@ -18,11 +20,15 @@ import { useCaptainList } from "./requests";
 import { LOOK_COLORS } from "./sprites";
 import {
   askLookout,
+  DAILY_LIMITS,
   isLookingOut,
   loadBoard,
+  pausedUntil,
   type PlacedTrigger,
+  type PlacedWakes,
   readWake,
   rhythm,
+  setDailyLimit,
   type Trigger,
   type TriggerAsk,
   type TriggerEvent,
@@ -30,6 +36,8 @@ import {
   triggerWish,
   useBoards,
   type Wake,
+  type Wakes,
+  wakesOf,
 } from "./triggers";
 import { useCaptainActions } from "./useCaptainActions";
 
@@ -117,8 +125,17 @@ function useAsk(environmentId: EnvironmentId, name: string) {
   return { busy, problem, ask };
 }
 
+const clockOf = (at: string) =>
+  new Intl.DateTimeFormat(getLocale(), { hour: "numeric", minute: "2-digit" }).format(
+    Date.parse(at),
+  );
+
 /** How a trigger is doing, in one line. */
-function TriggerStatus(props: { readonly trigger: Trigger; readonly isAwake: boolean }) {
+function TriggerStatus(props: {
+  readonly trigger: Trigger;
+  readonly isAwake: boolean;
+  readonly wakes: Wakes | undefined;
+}) {
   const { trigger } = props;
   if (trigger.isFinished) return "Done";
   if (!trigger.isOn) return "Off";
@@ -129,6 +146,9 @@ function TriggerStatus(props: { readonly trigger: Trigger; readonly isAwake: boo
         Not working. Your captain knows.
       </span>
     );
+  const paused = pausedUntil(props.wakes, Date.now());
+  if (paused !== null)
+    return `Paused until ${clockOf(paused)}: woke ${props.wakes!.used} times today`;
   if (trigger.waiting !== null) return trigger.waiting;
   return (
     <>
@@ -174,7 +194,10 @@ export function TriggerCard(props: {
       </p>
     );
   const isAwake = isLookingOut(board!, Date.now());
-  const isLive = trigger.isOn && !trigger.isFinished && isAwake && trigger.error === null;
+  const wakes = board!.wakes?.[trigger.thread];
+  const isPaused = pausedUntil(wakes, Date.now()) !== null;
+  const isLive =
+    trigger.isOn && !trigger.isFinished && isAwake && trigger.error === null && !isPaused;
   return (
     <section
       aria-label={`Trigger: ${trigger.title}`}
@@ -201,7 +224,7 @@ export function TriggerCard(props: {
             {trigger.title}
           </h3>
           <p className="truncate text-muted-foreground text-xs">
-            <TriggerStatus trigger={trigger} isAwake={isAwake} />
+            <TriggerStatus trigger={trigger} isAwake={isAwake} wakes={wakes} />
           </p>
         </div>
         {trigger.isFinished ? null : (
@@ -224,6 +247,12 @@ export function TriggerCard(props: {
           </>
         )}
       </div>
+      {isPaused && trigger.isOn && !trigger.isFinished ? (
+        <p className="px-4 pb-3 text-muted-foreground text-xs">
+          That is its limit for a day. What happens now waits and uses no tokens. To change the
+          limit, right-click the captain and open Routines and triggers.
+        </p>
+      ) : null}
       {problem ? (
         <p role="alert" className="px-4 pb-3 text-destructive text-xs">
           {problem}
@@ -385,9 +414,15 @@ export function WakeRow(props: {
   );
 }
 
-function TriggerLine({ trigger, isAwake }: { trigger: PlacedTrigger; isAwake: boolean }) {
+function TriggerLine(props: {
+  readonly trigger: PlacedTrigger;
+  readonly isAwake: boolean;
+  readonly wakes: Wakes | undefined;
+}) {
+  const { trigger, isAwake, wakes } = props;
   const { busy, problem, ask } = useAsk(trigger.environmentId, trigger.name);
-  const isLive = trigger.isOn && !trigger.isFinished && isAwake;
+  const isLive =
+    trigger.isOn && !trigger.isFinished && isAwake && pausedUntil(wakes, Date.now()) === null;
   return (
     <li className={cn("rounded-lg border px-3 py-2", !isLive && "opacity-70")}>
       <div className="flex items-center gap-2.5">
@@ -402,7 +437,7 @@ function TriggerLine({ trigger, isAwake }: { trigger: PlacedTrigger; isAwake: bo
             {trigger.title}
           </span>
           <span className="block truncate text-muted-foreground text-xs">
-            <TriggerStatus trigger={trigger} isAwake={isAwake} />
+            <TriggerStatus trigger={trigger} isAwake={isAwake} wakes={wakes} />
           </span>
         </div>
         {trigger.isFinished ? null : (
@@ -447,11 +482,79 @@ function TriggerLine({ trigger, isAwake }: { trigger: PlacedTrigger; isAwake: bo
   );
 }
 
+/** How often its triggers may wake a captain in a day. The captain has no command to change this. */
+function DailyLimit(props: {
+  readonly wakes: PlacedWakes;
+  /** Any of its triggers on that machine. The lookout listens for notes by their names. */
+  readonly trigger: PlacedTrigger;
+  /** Null when it is the only one. */
+  readonly machine: string | null;
+}) {
+  const { wakes, trigger, machine } = props;
+  const [picked, setPicked] = useState<number | null>(null);
+  const [isLost, setLost] = useState(false);
+  const limit = picked ?? wakes.limit;
+  const paused = pausedUntil(wakes, Date.now());
+  const pick = async (next: number) => {
+    if (picked !== null || next === wakes.limit) return;
+    setPicked(next);
+    setLost(false);
+    setLost(!(await setDailyLimit(wakes.environmentId, trigger, next)));
+    setPicked(null);
+  };
+  return (
+    <div className="grid gap-1 rounded-lg bg-muted/40 px-3 py-2 text-xs">
+      <div className="flex items-center gap-3">
+        <p className="min-w-0 flex-1">
+          <span className="block text-foreground">
+            {paused === null
+              ? `Woke ${wakes.used} of ${wakes.limit} times today`
+              : `Paused until ${clockOf(paused)}. Woke ${wakes.used} times today`}
+            {machine === null ? "" : ` on ${machine}`}
+          </span>
+          <span className="block text-muted-foreground">
+            {paused === null
+              ? "Each time uses tokens. At the limit, its triggers wait until the next day."
+              : "What happens now waits for the next day and uses no tokens."}
+          </span>
+        </p>
+        <Select
+          value={String(limit)}
+          disabled={picked !== null}
+          onValueChange={(next) => void pick(Number(next))}
+        >
+          <SelectTrigger size="sm" aria-label="Wakes a day, at most" className="w-32 shrink-0">
+            <SelectValue>{`${limit} a day`}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {[...new Set([...DAILY_LIMITS, wakes.limit])]
+              .sort((one, other) => one - other)
+              .map((entry) => (
+                <SelectItem key={entry} value={String(entry)}>
+                  {entry} a day
+                </SelectItem>
+              ))}
+          </SelectPopup>
+        </Select>
+      </div>
+      {isLost ? (
+        <p role="alert" className="text-destructive">
+          The lookout on that machine didn't take it. Ask your captain to start it.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** What wakes a captain, and a line to ask it for more. */
 export function CaptainTriggers(props: { readonly captain: Captain; readonly onSent: () => void }) {
   const { captain } = props;
   const boards = useBoards((state) => state.boards);
   const triggers = triggersOf(boards, captain.bodies);
+  const wakes = wakesOf(boards, captain.bodies);
+  // A machine that still runs an older lookout counts nothing.
+  const isOld = triggers.some(({ environmentId }) => boards[environmentId]?.wakes === null);
+  const { environments } = useEnvironments();
   const { carryOn } = useCaptainActions();
   const [wish, setWish] = useState("");
   const [busy, setBusy] = useState(false);
@@ -474,9 +577,30 @@ export function CaptainTriggers(props: { readonly captain: Captain; readonly onS
               key={`${trigger.environmentId}:${trigger.name}`}
               trigger={trigger}
               isAwake={isLookingOut(boards[trigger.environmentId]!, Date.now())}
+              wakes={boards[trigger.environmentId]?.wakes?.[trigger.thread]}
             />
           ))}
         </ul>
+      ) : null}
+      {wakes.map((entry) => {
+        const trigger = triggers.find(({ environmentId }) => environmentId === entry.environmentId);
+        const machine = environments.find(
+          ({ environmentId }) => environmentId === entry.environmentId,
+        );
+        return trigger ? (
+          <DailyLimit
+            key={entry.environmentId}
+            wakes={entry}
+            trigger={trigger}
+            machine={wakes.length > 1 ? (machine?.label ?? null) : null}
+          />
+        ) : null;
+      })}
+      {isOld ? (
+        <p className="text-muted-foreground text-xs">
+          {wakes.length > 0 ? "Another machine of this captain" : "This captain's machine"} runs an
+          older lookout without a daily limit. Run the Captains installer there to get it.
+        </p>
       ) : null}
       <form
         className="flex gap-2"

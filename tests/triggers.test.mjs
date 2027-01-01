@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { isQuiet, newIn, readEvent, readQuiet, wakeText } from "../skills/captains/scripts/triggers.mjs";
+import { DAILY, DAILY_MOST, isQuiet, newIn, readEvent, readQuiet, wakesLeft, wakeText, withWakeBack } from "../skills/captains/scripts/triggers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../skills/captains/scripts/triggers.mjs", import.meta.url));
 const windows = process.platform === "win32";
@@ -35,7 +35,8 @@ process.cwd(); // The real one fails too when its folder is gone.
 if (process.argv[3] === "show") {
   if (fs.existsSync(dir + "/closed")) { console.error("no server"); process.exit(1); }
   console.log(fs.readFileSync(dir + "/thread.json", "utf8"));
-} else fs.appendFileSync(dir + "/sent.jsonl", JSON.stringify({ to: process.argv[4], text: fs.readFileSync(0, "utf8") }) + "\\n");
+} else if (fs.existsSync(dir + "/full")) { console.error("no"); process.exit(1); }
+else fs.appendFileSync(dir + "/sent.jsonl", JSON.stringify({ to: process.argv[4], text: fs.readFileSync(0, "utf8") }) + "\\n");
 `,
   );
   const t3 = at(windows ? "t3.cmd" : "t3");
@@ -65,6 +66,12 @@ if (process.argv[3] === "show") {
       return run("add", name, "--title", `${name} fires`, "--do", "Tell me", "--t3", t3, ...flags, "--", process.execPath, at(`${name}.mjs`));
     },
     state: (name) => JSON.parse(read("home", "triggers", name, "state.json") || "null"),
+    /** What the sidebar does when a person picks a limit. */
+    pick(name, limit) {
+      fs.mkdirSync(at("captains", "triggers"), { recursive: true });
+      fs.writeFileSync(at("captains", "triggers", `${name}.json`), JSON.stringify({ do: "limit", limit }));
+    },
+    wakes: (id = "thread-1") => JSON.parse(read("home", "triggers.json") || "{}").wakes?.[id],
     row: (name) => JSON.parse(read("home", "triggers.json")).triggers.find((row) => row.name === name),
     async until(check, what, seconds = 30) {
       for (let tries = 0; tries < seconds * 10; tries++) {
@@ -109,6 +116,25 @@ test("quiet hours go over midnight, and by the zone they are for", () => {
   assert.equal(isQuiet(readQuiet("23:00-08:00 Asia/Baku"), at("19:30")), true);
   assert.equal(isQuiet(undefined, at("00:00")), false);
   for (const wrong of ["", "23-8", "24:00-08:00", "08:00-8:00", "23:00-08:00 Mars/Base"]) assert.equal(readQuiet(wrong), null, wrong);
+});
+
+test("a captain has so many wakes a day, and a new day starts over", () => {
+  const noon = new Date(2026, 0, 5, 12).getTime();
+  const midnight = new Date(2026, 0, 6).getTime();
+  assert.deepEqual(wakesLeft(undefined, noon), { used: 0, limit: DAILY, left: DAILY, until: midnight });
+  const entry = { day: "2026-01-05", used: 30, limit: 30 };
+  assert.deepEqual(wakesLeft(entry, noon), { used: 30, limit: 30, left: 0, until: midnight });
+  assert.equal(wakesLeft(entry, midnight - 1).left, 0);
+  // The limit that somebody picked stays.
+  assert.deepEqual(wakesLeft(entry, midnight), { used: 0, limit: 30, left: 30, until: new Date(2026, 0, 7).getTime() });
+  // Lowered under what it used already.
+  assert.equal(wakesLeft({ ...entry, limit: 6 }, noon).left, 0);
+  for (const limit of [0, -1, 1.5, "50", null, Infinity, DAILY_MOST + 1]) assert.equal(wakesLeft({ ...entry, limit }, noon).limit, DAILY);
+  for (const used of [-5, "3", null]) assert.equal(wakesLeft({ ...entry, used }, noon).used, 0);
+  // One that did not arrive is given back, but never to another day.
+  assert.equal(withWakeBack(entry, entry.day).used, 29);
+  assert.deepEqual(withWakeBack({ ...entry, used: 1 }, "2026-01-01"), { ...entry, used: 1 });
+  assert.equal(withWakeBack({ ...entry, used: 0 }, entry.day).used, 0);
 });
 
 test("only a real true is urgent", () => {
@@ -311,6 +337,121 @@ test("the lookout", together, async (t) => {
       await until(() => sent().length === 1, "the first wake", 60);
       await until(() => /^Fired 1 times in an hour/u.test(row("noisy")?.waiting ?? ""), "it holds the rest", 60);
       assert.equal(sent().length, 1);
+    }),
+
+    t.test("all triggers of a captain share one daily limit, and it goes on the next day", async () => {
+      const { add, at, until, sent, row, run, runWith, t3, state, wakes, pick } = stage();
+      const ticker = (every) => `let id = 0; setInterval(() => console.log(JSON.stringify({ id: ++id, title: "n" + id, urgent: true })), ${every});`;
+      add("one", ["--max", "500"], ticker(5_000));
+      await until(() => wakes() !== undefined, "it counts");
+      assert.equal(wakes().limit, DAILY);
+      pick("one", 2);
+      await until(() => wakes().limit === 2, "the sidebar sets it");
+      add("two", ["--max", "500"], ticker(5_000));
+      await until(() => wakes().used === 2, "both are used");
+      await until(() => /^Paused until midnight/u.test(row("one").waiting ?? "") && /^Paused/u.test(row("two").waiting ?? ""), "both say why they wait");
+      await pause(6_000);
+      assert.equal(sent().length, 2);
+      assert.match(run("list"), /thread-1 woke 2 of 2 times today\. Paused until midnight/u);
+      // Starting over under another name gets no more.
+      run("rm", "one");
+      assert.ok(!fs.existsSync(at("home", "triggers", "one")), "its folder is gone");
+      add("three", ["--max", "500"], ticker(5_000));
+      await until(() => /^Paused/u.test(row("three")?.waiting ?? ""), "a new one waits too");
+      assert.equal(sent().length, 2);
+      // Another captain isn't held back by this one.
+      fs.writeFileSync(at("other.mjs"), `console.log("hi"); setInterval(() => {}, 1000);`);
+      runWith({ T3CODE_THREAD_ID: "thread-2" }, "add", "other", "--title", "other fires", "--do", "Tell me", "--t3", t3, "--", process.execPath, at("other.mjs"));
+      await until(() => sent().length === 3, "the other captain wakes");
+      assert.match(sent()[2], /^⚡ other fires/u);
+      assert.deepEqual([wakes("thread-2").limit, wakes("thread-1").used], [DAILY, 2]);
+      const held = state("two").pending.length;
+      assert.ok(held > 1);
+      // The day is over.
+      const all = JSON.parse(fs.readFileSync(at("home", "wakes.json"), "utf8"));
+      all["thread-1"].day = "2026-01-01";
+      fs.writeFileSync(at("home", "wakes.json"), JSON.stringify(all));
+      await until(() => sent().length === 5, "it goes on, and stops at the limit again");
+      assert.ok(sent().slice(3).some((text) => events(text).length > 1), "what waited comes as one message");
+      await pause(6_000);
+      assert.equal(sent().length, 5);
+      assert.deepEqual([wakes().used, wakes().limit], [2, 2]);
+    }),
+
+    t.test("removing one clears its folder, also while its program still writes there", async () => {
+      const { add, at, until, sent, run } = stage();
+      const dir = at("home", "triggers", "busy");
+      // It writes without a pause, so files turn up between removing the last one and the folder.
+      add("busy", [], `import fs from "node:fs"; console.log("hi");
+        setTimeout(() => { for (let id = 0; ; id++) try { fs.writeFileSync(process.env.TRIGGER_DIR + "/late" + (id % 50), "x"); } catch {} }, 500);`);
+      await until(() => sent().length === 1 && fs.existsSync(path.join(dir, "late0")), "it runs");
+      run("rm", "busy");
+      assert.ok(!fs.existsSync(dir));
+    }),
+
+    t.test("a captain can't raise its own limit", async () => {
+      const { add, at, t3, until, sent, run, wakes, pick } = stage();
+      const code = `let id = 0; setInterval(() => console.log(JSON.stringify({ id: ++id, title: "n" + id })), 5000);`;
+      add("eager", ["--max", "500"], code);
+      await until(() => wakes() !== undefined, "it counts");
+      pick("eager", 1);
+      await until(() => wakes().limit === 1 && wakes().used === 1, "it is used up");
+      const refused = (...args) => assert.throws(() => run(...args), (error) => error.status === 1 && /Only the user/u.test(error.stderr));
+      for (const flag of ["--daily", "--limit", "--per-day"])
+        refused("add", "eager", "--title", "a", "--do", "b", "--t3", t3, flag, "99", "--", "true");
+      refused("limit", "eager", "99");
+      refused("daily", "99");
+      refused("test", "eager");
+      // The note its own commands leave can't ask for it, and neither can the trigger.
+      fs.writeFileSync(at("home", "triggers", "eager", "ask.json"), JSON.stringify({ do: "limit", limit: 99 }));
+      await until(() => !fs.existsSync(at("home", "triggers", "eager", "ask.json")), "it reads the note");
+      const file = at("home", "triggers", "eager", "trigger.json");
+      fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), limit: 99, daily: 99, max: 9_999 }));
+      add("eager", ["--max", "9999"], `${code} // other`);
+      run("off", "eager");
+      run("on", "eager");
+      // Nor does the sidebar's note when it makes no sense.
+      for (const limit of [0, DAILY_MOST + 1, "99"]) {
+        pick("eager", limit);
+        await until(() => !fs.existsSync(at("captains", "triggers", "eager.json")), "it reads that note");
+      }
+      await pause(8_000);
+      assert.equal(sent().length, 1);
+      assert.deepEqual([wakes().used, wakes().limit], [1, 1]);
+      pick("eager", 2);
+      await until(() => sent().length === 2, "only the user lets it go on");
+    }),
+
+    t.test("only what arrives counts, and a test does too", async () => {
+      const { add, at, until, sent, run, row, wakes } = stage();
+      fs.writeFileSync(at("full"), "");
+      add("lone", [], `console.log("hi"); setInterval(() => {}, 1000);`);
+      await until(() => /^Could not wake/u.test(row("lone")?.waiting ?? ""), "T3 Code says no");
+      assert.equal(wakes().used, 0);
+      fs.rmSync(at("full"));
+      await until(() => sent().length === 1, "it arrives after all");
+      await until(() => wakes().used === 1, "it counts");
+      run("test", "lone");
+      await until(() => wakes().used === 2, "the test counts");
+    }),
+
+    t.test("an update swaps a running lookout, keeps its triggers and the count", async () => {
+      const { add, at, until, sent, run, t3, wakes } = stage();
+      const old = at("old.mjs");
+      fs.writeFileSync(old, `${fs.readFileSync(SCRIPT, "utf8")}\n// older\n`);
+      fs.writeFileSync(at("go.mjs"), `import fs from "node:fs"; let id = 0; setInterval(() => { const go = ${JSON.stringify(at("go"))}; if (fs.existsSync(go)) { fs.rmSync(go); console.log("go " + ++id); } }, 200);`);
+      execFileSync(process.execPath, [old, "add", "go", "--title", "go", "--do", "Tell me", "--t3", t3, "--", process.execPath, at("go.mjs")],
+        { env: { ...process.env, CAPTAINS_HOME: at("home"), CAPTAINS_NO_SERVICE: "1", CAPTAINS_TICK: "100", T3CODE_THREAD_ID: "thread-1" }, cwd: at("thread") });
+      fs.writeFileSync(at("go"), "");
+      await until(() => sent().length === 1, "the older one works");
+      const before = JSON.parse(fs.readFileSync(at("home", "lookout.json"), "utf8"));
+      assert.match(run("update"), /Up to date/u);
+      const now = JSON.parse(fs.readFileSync(at("home", "lookout.json"), "utf8"));
+      assert.notEqual(now.pid, before.pid);
+      assert.notEqual(now.version, before.version);
+      fs.writeFileSync(at("go"), "");
+      await until(() => sent().length === 2, "so does the new one");
+      await until(() => wakes()?.used === 2, "and it went on counting");
     }),
   ]);
 });

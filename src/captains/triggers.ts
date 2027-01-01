@@ -40,10 +40,20 @@ export interface Trigger {
   readonly error: string | null;
 }
 
+/** How often a captain's triggers woke it today, and how often they may. */
+export interface Wakes {
+  readonly used: number;
+  readonly limit: number;
+  /** When its machine starts a new day. */
+  readonly until: string;
+}
+
 export interface Board {
   /** When the lookout last said that it runs. */
   readonly at: string;
   readonly triggers: ReadonlyArray<Trigger>;
+  /** By thread. Null when the lookout is older than the limit. */
+  readonly wakes: Readonly<Record<string, Wakes>> | null;
 }
 
 const BOARD_FILE = "~/.t3-captains/triggers.json";
@@ -52,13 +62,28 @@ const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 const text = (value: unknown): string | null =>
   typeof value === "string" && value.trim() !== "" ? value : null;
 
+function readWakes(saved: unknown): Board["wakes"] {
+  if (typeof saved !== "object" || saved === null) return null;
+  return Object.fromEntries(
+    Object.entries(saved as Record<string, Record<string, unknown> | null>).flatMap(
+      ([thread, row]) => {
+        const until = text(row?.until);
+        return typeof row?.used === "number" && typeof row.limit === "number" && until !== null
+          ? [[thread, { used: row.used, limit: row.limit, until }] as const]
+          : [];
+      },
+    ),
+  );
+}
+
 export function readBoard(contents: string): Board | null {
   try {
-    const saved = JSON.parse(contents) as { at?: unknown; triggers?: unknown };
+    const saved = JSON.parse(contents) as { at?: unknown; triggers?: unknown; wakes?: unknown };
     const at = text(saved.at);
     if (at === null || !Array.isArray(saved.triggers)) return null;
     return {
       at,
+      wakes: readWakes(saved.wakes),
       triggers: (saved.triggers as ReadonlyArray<Record<string, unknown>>).flatMap((row) => {
         const name = text(row.name);
         const thread = text(row.thread);
@@ -92,6 +117,15 @@ export function readBoard(contents: string): Board | null {
 /** The lookout says that it is there every 20 seconds. */
 const STALE_MS = 100_000;
 export const isLookingOut = (board: Board, now: number) => now - Date.parse(board.at) < STALE_MS;
+
+/** What the sidebar offers. The lookout takes up to 500. */
+export const DAILY_LIMITS = [6, 12, 24, 50, 100, 200] as const;
+
+/** When a captain that woke as often as it may goes on. Null while it still can. */
+export const pausedUntil = (wakes: Wakes | undefined, now: number): string | null =>
+  wakes !== undefined && wakes.used >= wakes.limit && Date.parse(wakes.until) > now
+    ? wakes.until
+    : null;
 
 export function rhythm(trigger: Pick<Trigger, "kind" | "every" | "left">): string {
   const { left } = trigger;
@@ -250,6 +284,20 @@ export const triggersOf = (
 export const liveTriggersOf = (boards: Boards["boards"], bodies: Captain["bodies"]) =>
   triggersOf(boards, bodies).filter(({ isOn, isFinished }) => isOn && !isFinished);
 
+export interface PlacedWakes extends Wakes {
+  readonly environmentId: EnvironmentId;
+}
+
+/** Each machine counts for itself, like it runs its own triggers. */
+export const wakesOf = (
+  boards: Boards["boards"],
+  bodies: Captain["bodies"],
+): ReadonlyArray<PlacedWakes> =>
+  bodies.flatMap(({ environmentId, id }) => {
+    const wakes = boards[environmentId]?.wakes?.[id];
+    return wakes ? [{ ...wakes, environmentId }] : [];
+  });
+
 export const useStrikes = (environmentId: EnvironmentId, thread: ThreadId) =>
   useBoards((state) => state.strikes[placeOf(environmentId, thread)] ?? 0);
 
@@ -260,12 +308,13 @@ const ANSWER_MS = 12_000;
 export async function askLookout(
   environmentId: EnvironmentId,
   name: string,
-  ask: TriggerAsk,
+  ask: TriggerAsk | { readonly limit: number },
 ): Promise<boolean> {
   const root = scratchRootOf(environmentId);
   if (root === null || !NAME.test(name)) return false;
   const file = `captains/triggers/${name}.json`;
-  if (!(await writeText(environmentId, root, file, JSON.stringify({ do: ask })))) return false;
+  const wish = typeof ask === "string" ? { do: ask } : { do: "limit", ...ask };
+  if (!(await writeText(environmentId, root, file, JSON.stringify(wish)))) return false;
   const until = Date.now() + ANSWER_MS;
   while (Date.now() < until) {
     await new Promise((resolve) => setTimeout(resolve, 700));
@@ -278,4 +327,15 @@ export async function askLookout(
   // So that it doesn't do this whenever it starts again.
   await writeText(environmentId, root, file, "{}");
   return false;
+}
+
+/** Only what a person presses calls this. True once the lookout says that it took it. */
+export async function setDailyLimit(
+  environmentId: EnvironmentId,
+  trigger: Pick<Trigger, "name" | "thread">,
+  limit: number,
+): Promise<boolean> {
+  if (!(await askLookout(environmentId, trigger.name, { limit }))) return false;
+  const board = useBoards.getState().boards[environmentId];
+  return board?.wakes?.[trigger.thread]?.limit === limit;
 }

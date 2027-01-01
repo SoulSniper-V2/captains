@@ -1,7 +1,14 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { getLocale } from "gt-react";
-import { ActivityIcon, CalendarClockIcon, LaptopIcon, MessageCircleIcon, ZapIcon } from "lucide-react";
+import {
+  ActivityIcon,
+  CalendarClockIcon,
+  LaptopIcon,
+  MessageCircleIcon,
+  PauseIcon,
+  ZapIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -15,7 +22,7 @@ import {
 } from "./captains.logic";
 import { Homes } from "./Homes";
 import { type Mood, PixelAvatar } from "./PixelAvatar";
-import { liveTriggersOf, useBoards } from "./triggers";
+import { liveTriggersOf, pausedUntil, useBoards, wakesOf } from "./triggers";
 
 type Thread = EnvironmentThreadShell;
 
@@ -114,6 +121,9 @@ export function CaptainCard(props: {
   const crew = captain.workers;
   const boards = useBoards((state) => state.boards);
   const listensTo = liveTriggersOf(boards, captain.bodies);
+  const paused = wakesOf(boards, captain.bodies).find(
+    (wakes) => pausedUntil(wakes, props.now) !== null,
+  );
   return (
     <div className="flex w-64 min-w-0 flex-col gap-2.5 px-1 py-2 text-xs">
       <div className="flex items-center gap-3">
@@ -160,6 +170,12 @@ export function CaptainCard(props: {
                       {title}
                     </span>
                   )),
+            )
+          : null}
+        {listensTo.length > 0 && paused
+          ? fact(
+              <PauseIcon className="size-3" />,
+              `Paused until ${nextRunLabel(paused.until, props.now)}: triggers woke it ${paused.used} times today`,
             )
           : null}
         {props.machine
