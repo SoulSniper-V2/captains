@@ -125,6 +125,15 @@ add_skill() {
   done
 }
 
+# Triggers run on a copy of the script that started them, so one that runs already needs the new one.
+update_lookout() {
+  [ -d "${CAPTAINS_HOME:-$HOME/.t3-captains}/triggers" ] || return 0
+  if [ -z "$2" ] || ! "$2" "$1/skills/captains/scripts/triggers.mjs" update; then
+    say "Your triggers still run on the version before. To update them, ask a captain to run:
+  node ~/.agents/skills/captains/scripts/triggers.mjs update"
+  fi
+}
+
 main() {
   # On a new Mac, git is a stub that only offers to install itself.
   git --version >/dev/null 2>&1 || die "Install git first. On a Mac, run: xcode-select --install"
@@ -185,6 +194,9 @@ Run this again in a day or two to catch up."
   git add -A apps/web/src
   git -c user.name=captains -c user.email=captains@localhost -c commit.gpgsign=false commit --quiet --no-verify -m "$mark"
 
+  # Before Vite+ may bring one of its own.
+  local node
+  node="$(command -v node || true)"
   find_vp
   say "Getting packages"
   # Only what the interface needs, not the server or the mobile apps.
@@ -205,6 +217,7 @@ Run this again in a day or two to catch up."
   fi
 
   add_skill "$here"
+  update_lookout "$here" "$node"
 
   local copied="" dist="$dir/dist"
   # T3 Code on Windows wants C:\Users\you, not /c/Users/you.

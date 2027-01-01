@@ -8,6 +8,10 @@
  *     --quiet 23:00-08:00              holds what happens then for the morning
  *   triggers.mjs try -- <command>      runs it once and shows what would count
  *   triggers.mjs list | test | log | off | on | rm <name>
+ *   triggers.mjs update                puts this version to work, if an older one is running
+ *
+ * All triggers of a captain together wake it a limited number of times a day. Only its user changes
+ * that, in the sidebar.
  *
  * One small process per machine, the lookout, keeps the programs running and calls `t3 thread send`.
  * It needs Node and nothing else. https://github.com/SoulSniper-V2/captains
@@ -26,6 +30,8 @@ const SCRIPT = path.join(HOME, "bin", "triggers.mjs");
 const BOARD = path.join(HOME, "triggers.json");
 const SELF = path.join(HOME, "lookout.json");
 const LOG = path.join(HOME, "lookout.log");
+/** How often each captain woke today, and how often it may. Not with its triggers, which it can remove. */
+const WAKES = path.join(HOME, "wakes.json");
 
 const WINDOWS = process.platform === "win32";
 const LABEL = "sh.captains.lookout";
@@ -48,6 +54,9 @@ const SHOWN = 20;
 const REMEMBERED = 5_000;
 const HELD = 200;
 const TROUBLE_AFTER = 4;
+/** How often a day a captain wakes until its user picks something else, and the most they can pick. */
+export const DAILY = 24;
+export const DAILY_MOST = 500;
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 
@@ -82,14 +91,51 @@ const names = () => {
   }
 };
 
+/** How this script asks. Everything else that asks is the sidebar. */
+const ownAsk = (name) => path.join(folder(name), "ask.json");
 /**
  * Where to look for what the sidebar wants. T3 Code lets it write into the folder for threads
  * without a project and nowhere else.
  */
 const asksFor = (name, trigger) => [
-  path.join(folder(name), "ask.json"),
+  ownAsk(name),
   ...trigger.scratch.map((root) => path.join(root, "captains", "triggers", `${name}.json`)),
 ];
+
+// ---- Wakes in a day ---------------------------------------------------------------------------
+
+const two = (number) => String(number).padStart(2, "0");
+/** By this machine's clock. */
+const dayOf = (time) => {
+  const date = new Date(time);
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+};
+/** Not 24 hours later: some days are longer. */
+const nextDay = (time) => {
+  const date = new Date(time);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+};
+const isLimit = (value) => Number.isInteger(value) && value >= 1 && value <= DAILY_MOST;
+
+/** What one captain has left today. Whatever can't be read counts as the default. */
+export function wakesLeft(entry, time) {
+  const limit = isLimit(entry?.limit) ? entry.limit : DAILY;
+  const used = entry?.day === dayOf(time) && Number.isInteger(entry.used) && entry.used > 0 ? entry.used : 0;
+  return { used, limit, left: Math.max(0, limit - used), until: nextDay(time) };
+}
+
+const wakesToday = (thread) => wakesLeft(readJson(WAKES)?.[thread], now());
+
+function keepWakes(thread, change) {
+  const all = readJson(WAKES) ?? {};
+  const { used } = wakesLeft(all[thread], now());
+  writeJson(WAKES, { ...all, [thread]: { ...all[thread], day: dayOf(now()), used, ...change(used) } });
+}
+
+/** Takes one before it is sent, so that no crash and no second trigger gets one for free. */
+const takeWake = (thread) => keepWakes(thread, (used) => ({ used: used + 1 }));
+const giveWakeBack = (thread) => keepWakes(thread, (used) => ({ used: Math.max(0, used - 1) }));
+const pausedText = ({ used }) => `Paused until midnight. It woke ${used} times today, which is the limit`;
 
 // ---- Events ----------------------------------------------------------------------------------
 
@@ -237,7 +283,7 @@ function t3(trigger, args, input) {
       args,
       { env, timeout: MINUTE, maxBuffer: 8_000_000, shell: WINDOWS, windowsHide: true },
       (error, stdout, stderr) =>
-        resolve({ ok: error === null, stdout, problem: cut((stderr || error?.message || "").trim(), 400) }),
+        resolve({ ok: error === null, isUnsure: error?.killed === true, stdout, problem: cut((stderr || error?.message || "").trim(), 400) }),
     );
     child.stdin?.on("error", () => {});
     child.stdin?.end(input ?? "");
@@ -438,7 +484,7 @@ class Watcher {
     return wakes.length < this.trigger.max ? 0 : wakes[0] + 60 * MINUTE - now();
   }
 
-  async send(text, { isFree = false, since = this.firstAt } = {}) {
+  async send(text, { isTest = false, since = this.firstAt } = {}) {
     const { trigger, state } = this;
     const show = await t3(trigger, ["thread", "show", trigger.thread, "--json", "--messages", "0"]);
     if (!show.ok) return `T3 Code can't be reached: ${show.problem}`;
@@ -452,9 +498,21 @@ class Watcher {
     if (thread.pendingRequestCount > 0) return "Waits for your answer in the chat";
     const isBusy = ["running", "starting", "queued", "preparing"].includes(thread.status);
     if (isBusy && now() - since < WAIT_FOR_BUSY) return "Waits until the captain is free";
+    // Again, because another trigger of this captain may have been faster.
+    const today = wakesToday(trigger.thread);
+    if (today.left === 0) return pausedText(today);
+    try {
+      takeWake(trigger.thread);
+    } catch (error) {
+      return `Can't count how often it wakes, so it doesn't: ${error.message}`;
+    }
     const sent = await t3(trigger, ["thread", "send", trigger.thread, "-"], text);
-    if (!sent.ok) return `Could not wake the captain: ${sent.problem}`;
-    if (!isFree) state.wakes.push(now());
+    if (!sent.ok) {
+      // One that took too long may have arrived.
+      if (!sent.isUnsure) giveWakeBack(trigger.thread);
+      return `Could not wake the captain: ${sent.problem}`;
+    }
+    if (!isTest) state.wakes.push(now());
     return null;
   }
 
@@ -468,6 +526,13 @@ class Watcher {
     if (isHushed && !state.pending.some((event) => event.urgent)) {
       this.waiting = `Quiet until ${trigger.quiet.to}`;
       // The wait for a busy captain starts after the quiet hours, not in them.
+      if (state.pending.length > 0) this.firstAt = now();
+      return;
+    }
+    const today = wakesToday(trigger.thread);
+    if (today.left === 0) {
+      if (!this.waiting?.startsWith("Paused")) note(`${this.name}: ${pausedText(today)}`);
+      this.waiting = pausedText(today);
       if (state.pending.length > 0) this.firstAt = now();
       return;
     }
@@ -514,14 +579,20 @@ class Watcher {
     this.save();
   }
 
-  /** Waits for its turn like an event does, but isn't held back by how often it fired. */
+  /** Waits for its turn like an event does, but isn't held back by how often it fired in this hour. */
   async test() {
     if (this.isSending || now() < this.testRetryAt) return;
+    if (wakesToday(this.trigger.thread).left === 0) {
+      // Nobody wants to see it tomorrow.
+      this.state.testAt = 0;
+      this.save();
+      return;
+    }
     this.isSending = true;
     const { testAt } = this.state;
     const event = this.state.lastEvent ?? { title: "A made-up event, to see that this works" };
     try {
-      this.waiting = await this.send(wakeText(this.trigger, [event], { isTest: true }), { isFree: true, since: testAt });
+      this.waiting = await this.send(wakeText(this.trigger, [event], { isTest: true }), { isTest: true, since: testAt });
       if (this.waiting === null) {
         this.state.tests += 1;
         this.state.testAt = 0;
@@ -643,18 +714,30 @@ function runLookout() {
         const ask = readJson(asked) ?? {};
         fs.rmSync(asked, { force: true });
         if (ask.do === "test") watcher.askTest();
-        else act(ask.do, name);
+        else if (ask.do === "limit") {
+          // The commands of this script can't ask for that. Only the sidebar does.
+          if (asked !== ownAsk(name) && isLimit(ask.limit)) {
+            const { thread } = watcher.trigger;
+            keepWakes(thread, () => ({ limit: ask.limit }));
+            note(`${name}: the sidebar lets ${thread} wake ${ask.limit} times a day`);
+          }
+        } else act(ask.do, name);
         continue;
       }
       watcher.tick();
     }
     const rows = [...watchers.values()].map((watcher) => watcher.row());
-    const text = JSON.stringify(rows);
+    const kept = readJson(WAKES) ?? {};
+    const wakes = Object.fromEntries([...new Set(rows.map(({ thread }) => thread))].map((thread) => {
+      const { used, limit, until } = wakesLeft(kept[thread], now());
+      return [thread, { used, limit, until: iso(until) }];
+    }));
+    const text = JSON.stringify([rows, wakes]);
     if (text !== shown || now() - beatAt >= BEAT) {
       shown = text;
       beatAt = now();
       writeJson(SELF, { pid: process.pid, at: beatAt, version });
-      writeJson(BOARD, { v: 1, at: iso(beatAt), triggers: rows });
+      writeJson(BOARD, { v: 1, at: iso(beatAt), triggers: rows, wakes });
     }
     idleSince = present.size > 0 ? 0 : idleSince || now();
     // Nothing to look out for, so nothing stays behind on the machine.
@@ -834,6 +917,9 @@ function act(what, name) {
   }
 }
 
+const ONLY_THE_USER =
+  "Only the user changes how often you wake in a day: in the sidebar, right-click the captain, then Routines and triggers… Tell them if it is too low. Don't change it in a file.";
+
 function readFlags(args) {
   const flags = {};
   const words = [];
@@ -843,6 +929,7 @@ function readFlags(args) {
     const flag = /^--([a-z0-9-]+)$/u.exec(own[index])?.[1];
     if (flag === undefined) words.push(own[index]);
     else if (flag === "once" || flag === "json") flags[flag] = true;
+    else if (["daily", "limit", "per-day"].includes(flag)) fail(ONLY_THE_USER);
     else if (!["title", "do", "every", "max", "times", "quiet", "thread", "seconds", "t3"].includes(flag)) fail(`There is no --${flag}.`);
     else flags[flag] = own[++index] ?? fail(`--${flag} needs a value.`);
   }
@@ -928,6 +1015,10 @@ function list(flags) {
   });
   if (flags.json) return console.log(JSON.stringify({ running: lookout() !== null, triggers: all }, null, 1));
   if (all.length === 0) return console.log("No triggers yet.");
+  for (const thread of new Set(all.map((row) => row.thread))) {
+    const today = wakesToday(thread);
+    console.log(`${thread} woke ${today.used} of ${today.limit} times today${today.left === 0 ? ". Paused until midnight" : ""}`);
+  }
   if (lookout() === null) console.log("The lookout isn't running! `triggers.mjs on <name>` starts it.\n");
   for (const row of all)
     console.log(`${row.name}  ${row.finished ? "done" : row.on ? "on" : "off"}  fired ${row.fired ?? 0}×  "${row.title}"  → ${row.thread}${row.waiting ? `\n  ${row.waiting}` : ""}${row.error ? `\n  ${row.error.split("\n").at(-1)}` : ""}`);
@@ -939,6 +1030,11 @@ async function main([command, ...args]) {
   if (command === "try") return run.length > 0 ? tryOut(run, Number(flags.seconds ?? 15)) : fail("Put the program after --");
   if (command === "add") return add(words, flags, run);
   if (command === "list") return list(flags);
+  if (command === "limit" || command === "daily") return fail(ONLY_THE_USER);
+  if (command === "update") {
+    if (names().length > 0) await ensureLookout();
+    return console.log(names().length > 0 ? "Up to date." : "No triggers yet.");
+  }
   const name = words[0];
   if (!["test", "on", "off", "rm", "log"].includes(command))
     return fail("triggers.mjs add | try | list | test | on | off | rm | log. The Captains skill explains them.");
@@ -949,7 +1045,9 @@ async function main([command, ...args]) {
     return console.log([...lines, `Fired ${fired}×, failed ${fails}× in a row.`, error ?? ""].join("\n").trim());
   }
   if (command === "test") {
-    writeJson(path.join(folder(name), "ask.json"), { do: "test" });
+    const today = wakesToday(readTrigger(name).thread);
+    if (today.left === 0) return fail(`${pausedText(today)}, and a test counts too. Only the user can raise it, in the sidebar.`);
+    writeJson(ownAsk(name), { do: "test" });
     await ensureLookout();
     return console.log("Sent, as soon as the thread is free. It arrives as a message.");
   }

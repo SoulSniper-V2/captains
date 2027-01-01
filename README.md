@@ -131,12 +131,15 @@ A card in the chat shows the trigger live. Test it, switch it off, or tell the c
 
 - **Three kinds.** A program that keeps listening, one that looks every few seconds, or one that wakes the captain when it ends.
 - **Quiet by itself.** Things that happen together arrive as one message, the same thing never counts twice, and one trigger wakes a captain at most 12 times an hour. What it would miss while T3 Code is closed waits.
+- **A limit for the day.** All triggers of a captain together wake it at most 24 times a day, and then it sleeps until midnight. Nothing it would have woken for is sent to a model; it arrives as one message the next day. You see that it's paused and why on its card, in the chat and under **Routines and triggers…**, where you can change the number. Each machine counts for itself.
 - **Once, if that's all you need.** "Tell me when it drops below 100" fires one time and stops by itself.
 - **Quiet at night.** Say "not between 23:00 and 8:00", and what happens then arrives as one message in the morning. What the program calls urgent still gets through.
 - **It tells you when it breaks.** The captain hears about it with the error, and fixes its own program.
 - **What happened is never an order.** Text from outside reaches the captain marked as information, and it can't answer a question the captain asked you.
 
 A small background process on that machine, the lookout, keeps the programs running, also after a restart. It's [one file](skills/captains/scripts/triggers.mjs), starts with the first trigger and removes itself after the last one. The programs run as you, like any command your agent runs, so ask your captain to show you one if you want to know what it does. Triggers stay on the machine they were made on.
+
+The captain has no command to raise its daily limit, and is told not to. But it isn't locked: the count and the limit are in `~/.t3-captains/wakes.json`, and an agent that can run commands as you can also change your files. It stops a captain that fires too often, not one that tries to get around it.
 
 ## Routines that wait for news
 

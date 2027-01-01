@@ -5,7 +5,7 @@ import { moodOf } from "./CaptainCard";
 import { captainBrief } from "./captains.logic";
 import { readChat, splitAgentNote } from "./cards";
 import { ThreadId } from "./contracts";
-import { isLookingOut, readBoard, readWake, rhythm, triggerWish } from "./triggers";
+import { DAILY_LIMITS, isLookingOut, pausedUntil, readBoard, readWake, rhythm, triggerWish } from "./triggers";
 
 /** What skills/captains/scripts/triggers.mjs sends. */
 const sent = (head: string, events: string) => `${head}
@@ -75,6 +75,34 @@ describe("the list of triggers", () => {
     expect(isLookingOut(board, at + 30_000)).toBe(true);
     expect(isLookingOut(board, at + 300_000)).toBe(false);
     expect(readBoard("nothing")).toBeNull();
+  });
+});
+
+describe("the daily limit", () => {
+  const until = "2026-01-02T00:00:00.000Z";
+  const noon = Date.parse("2026-01-01T12:00:00.000Z");
+
+  it("reads the count, and knows a lookout that has none", () => {
+    const board = (wakes?: unknown) =>
+      readBoard(JSON.stringify({ at: "2026-01-01T00:00:00.000Z", triggers: [], wakes }))!.wakes;
+    expect(board()).toBeNull();
+    expect(board({ t1: { used: 3, limit: 24, until }, t2: null, t3: { used: "1" } })).toEqual({
+      t1: { used: 3, limit: 24, until },
+    });
+  });
+
+  it("pauses at the limit, until the next day", () => {
+    expect(pausedUntil(undefined, noon)).toBeNull();
+    expect(pausedUntil({ used: 23, limit: 24, until }, noon)).toBeNull();
+    expect(pausedUntil({ used: 24, limit: 24, until }, noon)).toBe(until);
+    expect(pausedUntil({ used: 24, limit: 24, until }, Date.parse(until))).toBeNull();
+    // Lowered after it woke more often.
+    expect(pausedUntil({ used: 24, limit: 6, until }, noon)).toBe(until);
+  });
+
+  it("offers the default, and nothing the lookout refuses", () => {
+    expect(DAILY_LIMITS).toContain(24);
+    expect(Math.max(...DAILY_LIMITS)).toBeLessThanOrEqual(500);
   });
 });
 
