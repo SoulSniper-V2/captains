@@ -351,6 +351,7 @@ test("the lookout", together, async (t) => {
       assert.match(run("list"), /thread-1 woke 2 of 2 times today\. Paused until midnight/u);
       // Starting over under another name gets no more.
       run("rm", "one");
+      assert.ok(!fs.existsSync(at("home", "triggers", "one")), "its folder is gone");
       add("three", ["--max", "500"], ticker(5_000));
       await until(() => /^Paused/u.test(row("three")?.waiting ?? ""), "a new one waits too");
       assert.equal(sent().length, 2);

@@ -902,13 +902,28 @@ function fail(text) {
   process.exit(1);
 }
 
+/** Windows keeps the folder, by then empty, until the lookout has stopped the program in it. */
+function removeFolder(dir) {
+  const again = (tries) => {
+    try {
+      fs.rmdirSync(dir);
+    } catch {
+      if (tries > 0 && fs.existsSync(dir)) setTimeout(again, 250, tries - 1);
+    }
+  };
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch (error) {
+    if (!WINDOWS || fs.existsSync(path.join(dir, "trigger.json"))) throw error;
+    setTimeout(again, 250, 40);
+  }
+}
+
 function act(what, name) {
   const trigger = readTrigger(name);
   if (trigger === null) return;
   for (const file of asksFor(name, trigger)) fs.rmSync(file, { force: true });
-  if (what === "rm")
-    // Windows keeps the folder busy until the lookout has stopped the program in it.
-    return fs.rmSync(folder(name), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  if (what === "rm") return removeFolder(folder(name));
   if (what === "on" || what === "off") {
     // What was missed while it was off is old news, so it starts over.
     const file = path.join(folder(name), "state.json");
