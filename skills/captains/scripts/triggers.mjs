@@ -669,6 +669,23 @@ export const NUDGES = 3;
 
 export const isBusyNow = (status) => ["running", "starting", "queued", "preparing"].includes(status);
 
+/** False while somebody else has it. One that was left behind by a crash goes after a while. */
+function takeLock(lock, stale) {
+  try {
+    fs.mkdirSync(lock);
+    return true;
+  } catch (error) {
+    // Windows says EPERM while the last one is still being taken away.
+    if (error.code !== "EEXIST" && error.code !== "EPERM") throw error;
+  }
+  try {
+    if (now() - fs.statSync(lock).mtimeMs > stale) fs.rmdirSync(lock);
+  } catch {
+    // Gone already.
+  }
+  return false;
+}
+
 /**
  * Changes the boards while nobody else does: captains and the lookout write the same file. What
  * `change` returns comes back, and nothing is saved when it throws.
@@ -676,21 +693,9 @@ export const isBusyNow = (status) => ["running", "starting", "queued", "preparin
 export function withWork(change) {
   const lock = `${WORK}.lock`;
   fs.mkdirSync(HOME, { recursive: true });
-  for (let tries = 0; ; tries++) {
-    try {
-      fs.mkdirSync(lock);
-      break;
-    } catch (error) {
-      // Windows says EPERM while the last one is still being taken away.
-      if (error.code !== "EEXIST" && error.code !== "EPERM") throw error;
-      try {
-        if (now() - fs.statSync(lock).mtimeMs > 10 * SECOND) fs.rmdirSync(lock);
-      } catch {
-        // Gone already.
-      }
-      if (tries > 300) throw new Error(`Something else keeps ${lock}. If nothing runs, remove it.`);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 + Math.random() * 30);
-    }
+  for (let tries = 0; !takeLock(lock, 10 * SECOND); tries++) {
+    if (tries > 300) throw new Error(`Something else keeps ${lock}. If nothing runs, remove it.`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 + Math.random() * 30);
   }
   try {
     const saved = readJson(WORK);
@@ -1143,12 +1148,31 @@ function removeService() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Starts the lookout, or a newer version of it. */
+/** Starts the lookout, or a newer version of it. One at a time, because several captains may want to. */
 export async function ensureLookout() {
   const here = fileURLToPath(import.meta.url);
   const version = versionOf(here);
+  const isCurrent = () => lookout()?.version === version;
+  if (isCurrent()) return;
+  const lock = `${SELF}.lock`;
+  fs.mkdirSync(HOME, { recursive: true });
+  for (let tries = 0; !takeLock(lock, 30 * SECOND); tries++) {
+    await sleep(100);
+    if (isCurrent()) return;
+    if (tries > 600) fail(`Something else keeps ${lock}. If nothing runs, remove it.`);
+  }
+  let isUp = true;
+  try {
+    // Somebody else may have been faster.
+    if (!isCurrent()) isUp = await startLookout(here);
+  } finally {
+    fs.rmSync(lock, { recursive: true, force: true });
+  }
+  if (!isUp) fail(`The lookout did not start. ${LOG} may say why.`);
+}
+
+async function startLookout(here) {
   const running = lookout();
-  if (running?.version === version) return;
   if (path.resolve(here) !== path.resolve(SCRIPT)) {
     fs.mkdirSync(path.dirname(SCRIPT), { recursive: true });
     fs.copyFileSync(here, SCRIPT);
@@ -1163,10 +1187,10 @@ export async function ensureLookout() {
   }
   installService();
   for (let tries = 0; tries < 60; tries++) {
-    if (lookout() !== null) return;
+    if (lookout() !== null) return true;
     await sleep(250);
   }
-  fail(`The lookout did not start. ${LOG} may say why.`);
+  return false;
 }
 
 // ---- Commands --------------------------------------------------------------------------------

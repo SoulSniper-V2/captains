@@ -192,7 +192,7 @@ test("refuses loops, bad questions and its own limit", together, () => {
 });
 
 test("many at once lose nothing", together, async () => {
-  const { options, board } = stage();
+  const { options, board, at } = stage();
   await Promise.all(
     Array.from({ length: 12 }, (_, index) =>
       new Promise((resolve, reject) => execFile(process.execPath, [SCRIPT, "add", `Task ${index}`], options, (error) => (error ? reject(error) : resolve()))),
@@ -200,6 +200,7 @@ test("many at once lose nothing", together, async () => {
   );
   assert.equal(new Set(board().tasks.map(({ title }) => title)).size, 12);
   assert.equal(new Set(board().tasks.map(({ id }) => id)).size, 12);
+  assert.equal(fs.readFileSync(at("home", "lookout.log"), "utf8").match(/ started$/gmu).length, 1, "one lookout is enough");
 });
 
 test("takes what the user pressed in the sidebar", together, async () => {
