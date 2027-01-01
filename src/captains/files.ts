@@ -45,13 +45,24 @@ export async function writeText(
   path: string,
   contents: string,
 ): Promise<boolean> {
-  const result = await runAtomCommand(
+  const write = () =>
+    runAtomCommand(
+      appAtomRegistry,
+      projectEnvironment.writeFile,
+      { environmentId, input: { cwd, relativePath: path, contents } },
+      { label: "Write a captain's file", reportFailure: false },
+    );
+  const result = await write();
+  if (result._tag === "Success") return true;
+  if (cwd !== scratchRootOf(environmentId)) return false;
+  // T3 Code only writes where it has a project, and this folder is none until something needs it.
+  const opened = await runAtomCommand(
     appAtomRegistry,
-    projectEnvironment.writeFile,
-    { environmentId, input: { cwd, relativePath: path, contents } },
-    { label: "Write a captain's file", reportFailure: false },
+    projectEnvironment.openScratch,
+    { environmentId, input: {} },
+    { label: "Open the folder for captains", reportFailure: false },
   );
-  return result._tag === "Success";
+  return opened._tag === "Success" && (await write())._tag === "Success";
 }
 
 type Home = Pick<EnvironmentThreadShell, "environmentId" | "id" | "projectId" | "worktreePath">;

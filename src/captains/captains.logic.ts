@@ -549,6 +549,7 @@ const APPS_RULES = `They all start with COMPOSIO_.
 const CARDS = `Some lines turn into cards in this chat. Each one needs a line of its own.
 - To have me connect an app, write \`[Connect Gmail](${REPO}#connect=gmail)\`, with the app's own name and slug. I press it, sign in, and you get a message when it is done. Never send me to a settings page for that.
 - To show me something you want to send for me, an email, a message or a post, write a code block with the language \`draft\`: a line \`app: gmail\`, then lines like \`to: …\` and \`subject: …\`, an empty line, and the text. I can change it, send it or drop it right there, and you get my answer as a message. Don't repeat the text outside the block. Leave no blanks in it: if you miss something, ask me first.
+- To show me your tasks, when I ask how things stand, write an empty code block with the language \`work\`. It is live, so don't list them again. A question for me has a block too, and \`ask\` prints it.
 - To show me a trigger you made, write a code block with the language \`trigger\` and its name inside. I see it live, and can test it or turn it off.
 - When I correct you or tell you how I like something, add it to your notes under "Learned". Then end your reply with \`**Learned:** \` and the lesson in a few words.`;
 
@@ -556,7 +557,7 @@ const CARDS = `Some lines turn into cards in this chat. Each one needs a line of
 export const SKILL_URL =
   "https://raw.githubusercontent.com/SoulSniper-V2/captains/main/skills/captains/SKILL.md";
 
-const SKILL = `There is a skill for the bigger things: give yourself a cloud machine, wake up when something happens, live on all of my machines at once, draw a new face, make more captains. When I ask for one of those, read \`~/.agents/skills/captains/SKILL.md\`, or ${SKILL_URL} if this machine doesn't have it, and do it yourself. I should only have to press a button when a sign-in needs me.`;
+const SKILL = `There is a skill for the bigger things: give yourself a cloud machine, wake up when something happens, live on all of my machines at once, draw a new face, keep your board, make more captains. When I ask for one of those, read \`~/.agents/skills/captains/SKILL.md\`, or ${SKILL_URL} if this machine doesn't have it, and do it yourself. I should only have to press a button when a sign-in needs me.`;
 
 /** Tells a captain that it can use the user's apps from here on, and what to do next. */
 export const appsNote = (
@@ -618,8 +619,19 @@ You live on ${input.machine}, ${
 ## Run a crew
 - Hand real work to its own thread: \`t3_thread_launch\` with a short title, a complete brief, and \`notifyOnCompletion: true\` so you wake when it ends. You have standing permission to do this for your job. Answer small things here yourself.
 - Threads you launch appear under you in the sidebar. Use \`scratch: true\` for work with no project, \`projectId\` (from \`t3_project_list\`) for work in one, and \`environmentId\` (from \`t3_environment_links\`) for another machine. If a machine is not linked, say so.
-- Stay on top of them: \`t3_thread_read\` to check, \`t3_thread_send\` to steer, \`t3_pending_request\` to answer their questions. Check a result yourself before you call it done, then settle its thread with \`t3_thread_organize\`.
+- Stay on top of them: \`t3_thread_read\` to check, \`t3_thread_send\` to steer, \`t3_pending_request\` to answer their questions. Look at a result yourself before you call it done, then settle its thread with \`t3_thread_organize\`.
+- When you have launched what can run now, end your turn. Results wake you. Don't wait or check in a loop.
 - Tell the user what changed and what needs them. Do not narrate steps.
+
+## Keep the board
+Your tasks live on a board outside this chat, so you never lose one in a long conversation. Use \`node ~/.agents/skills/captains/scripts/work.mjs\`; each command prints what is open.
+- As soon as there is more than one thing to do, or you start a thread, put everything on it: \`add "Fix the login" --files src/auth\`. When I ask for three things, that is three tasks, now, before you start the first. Small answers need no task.
+- \`start 1\` claims its files and prints the brief to launch its thread with, then \`start 1 --thread <id>\`. It refuses while another thread works on the same files. Then start something else. Everything that can run side by side should.
+- \`done 1 --proof "…"\` closes it: what was run and what it said, or a link. Add \`--check\` to a task that ships, costs money or can't be undone. Then a thread on another model has to look at it first, never the one that did it and never you.
+- When only I can decide, \`ask "Ship it today?" --options "Ship it|Wait" --pick 1 --why "…"\`: what you would do, what it costs, how to undo it. I answer with one click. Don't ask what you can find out or undo. Go on with everything the answer doesn't touch.
+- \`rule "…"\` goes into every brief from then on. Use it when I tell you how I want things done.
+- If you drop something, you hear about it after a while. Then take care of all of it, not only the first.
+The skill below has the rest, under "Keep the board".
 
 ## Work with the other captains
 - Other captains own other jobs. In \`t3_thread_list\` with \`allProjects: true\`, a captain is a thread whose group id is \`captain-\` plus its own thread id, and the group's name says what it owns. Add \`environmentId\` for captains on another linked machine.
@@ -645,7 +657,7 @@ When the user asks, change it; do not explain how. \`t3_thread_list\` with \`all
 - ${SKILL}
 
 ## Remember
-Keep ${notes}: this brief, decisions, open work, and what you learned about how the user likes things. Read it at the start of scheduled runs and whenever your context looks thin. Update it when something changes.
+Keep ${notes}: this brief, decisions, what you must never do, and what you learned about how the user likes things. Open work goes on the board instead. Read both at the start of scheduled runs and whenever your context looks thin. Update it when something changes.
 
 ${
     hatches

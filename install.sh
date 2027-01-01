@@ -127,7 +127,8 @@ add_skill() {
 
 # Triggers run on a copy of the script that started them, so one that runs already needs the new one.
 update_lookout() {
-  [ -d "${CAPTAINS_HOME:-$HOME/.t3-captains}/triggers" ] || return 0
+  local kept="${CAPTAINS_HOME:-$HOME/.t3-captains}"
+  [ -d "$kept/triggers" ] || [ -e "$kept/work.json" ] || return 0
   if [ -z "$2" ] || ! "$2" "$1/skills/captains/scripts/triggers.mjs" update; then
     say "Your triggers still run on the version before. To update them, ask a captain to run:
   node ~/.agents/skills/captains/scripts/triggers.mjs update"

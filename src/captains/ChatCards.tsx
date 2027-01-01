@@ -23,6 +23,7 @@ import { MoveIn } from "./MoveIn";
 import { PixelAvatar } from "./PixelAvatar";
 import { open, useCaptainList } from "./requests";
 import { TriggerCard } from "./TriggerViews";
+import { AskCard, WorkCard } from "./WorkViews";
 import { useCaptainActions } from "./useCaptainActions";
 
 interface CardProps {
@@ -42,6 +43,10 @@ export function ChatCardView(props: CardProps & { readonly card: ChatCard }) {
       return <MachineCard {...props} name={card.name} />;
     case "trigger":
       return <TriggerCard threadRef={props.threadRef} name={card.name} />;
+    case "ask":
+      return <AskCard threadRef={props.threadRef} number={card.number} />;
+    case "work":
+      return <WorkCard threadRef={props.threadRef} />;
     case "learned":
       return <Learned {...props} lesson={card.lesson} />;
   }

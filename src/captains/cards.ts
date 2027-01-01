@@ -23,6 +23,8 @@ export type ChatCard =
     }
   | { readonly kind: "machine"; readonly name: string }
   | { readonly kind: "trigger"; readonly name: string }
+  | { readonly kind: "ask"; readonly number: number }
+  | { readonly kind: "work" }
   | { readonly kind: "draft"; readonly draft: Draft }
   | { readonly kind: "learned"; readonly lesson: string };
 
@@ -84,7 +86,7 @@ export function readDraft(body: string): Draft {
   };
 }
 
-const MAY_HOLD_CARD = /captains#|connect\.composio\.dev\/link\/|draft|[`~]{3} *trigger|\*\*Learned/u;
+const MAY_HOLD_CARD = /captains#|connect\.composio\.dev\/link\/|draft|[`~]{3} *(?:trigger|ask|work)\b|\*\*Learned/u;
 
 /** Splits a message at its cards. `isDone` is false while the message still grows. */
 export function readChat(message: string, isDone = true): ReadonlyArray<ChatPart> {
@@ -116,6 +118,11 @@ export function readChat(message: string, isDone = true): ReadonlyArray<ChatPart
       if (isDraft && end > 0) add({ kind: "draft", draft: readDraft(lines.slice(at + 1, end).join("\n")) });
       else if (trigger && end > 0 && /^[a-z0-9][a-z0-9-]{0,39}$/u.test(trigger))
         add({ kind: "trigger", name: trigger });
+      else if (language === "ask" && end > 0 && /^\s*\??\d{1,6}\s*$/u.test(lines[at + 1]!))
+        add({ kind: "ask", number: Number(lines[at + 1]!.replace("?", "")) });
+      // Only when it is empty. Somebody's own block with that name stays as it is.
+      else if (language === "work" && end > 0 && lines.slice(at + 1, end).join("").trim() === "")
+        add({ kind: "work" });
       else text.push(...lines.slice(at, end < 0 ? undefined : end + 1));
       if (end < 0) break;
       at = end;

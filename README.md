@@ -13,6 +13,8 @@ You don't fork the app. T3 Code has a menu item, **View → Use Custom Frontend�
 - **Captains that hatch.** Say what you want taken care of in one sentence. An egg cracks, and out comes a captain with its own name, its own drawn face and its own schedule. The threads it starts stay under it.
 - **They live on every machine.** One captain on your laptop, your server and a [cloud machine](#one-captain-every-machine). If the one it's on goes down, it opens on the next one with the same conversation.
 - **Triggers they write themselves.** Say "when Priya emails me" or "if a deploy fails". The captain writes a small program that watches for it, and sleeps until [it fires](#triggers).
+- **They don't forget.** Ask for five things and all five go on the captain's [board](#the-board). If one stops moving, the captain hears about it.
+- **Needs you.** The questions of all your captains sit in one place in the sidebar. Each takes one click, with the captain's own pick first.
 - **Buttons in the chat.** A captain that needs Gmail shows a Connect button right there. An email it wrote shows up as a draft that you send, edit or drop.
 - **A memory you can open.** Correct a captain and it tells you what it learned. Click that to read its notes and change them.
 - **A chief of staff.** Captains can give each other work and send back the result. Ask the chief for something, and it goes to whichever captain owns that job.
@@ -117,6 +119,18 @@ Press Connect when a captain asks for an app, or open **Apps** in the sidebar. T
 
 Already have an MCP server for something? Add it in **Settings → Tools**. That works without Composio.
 
+## The board
+
+Agents lose track. You ask for three things, one gets done, and the other two are gone. So a captain writes its tasks on a board that lives outside the chat, and the sidebar shows it live. Right-click a captain and choose **Tasks…**, or ask it how things stand.
+
+- **Nothing gets lost.** When a task is open and nobody has worked on it for ten minutes, the captain gets a reminder with all of those. Looking costs no tokens. A reminder counts toward the daily limit, and after three without any change it stops and shows you that the captain is stuck.
+- **Threads stay out of each other's files.** A task says which files it needs. Another one that needs them too can't start until the first is done.
+- **Done means proven.** A captain can't close a task without saying how it knows. What ships, costs money or can't be undone is first checked by a thread that didn't do the work.
+- **Your rules go to every thread.** Write "never touch the billing code" once, and it's in each brief from then on.
+- **You set how many run at once.** Five, until you pick something else.
+
+The captain runs [a small script](skills/captains/scripts/work.mjs) for this, and the same lookout that runs the triggers watches the board. The file rule, the proof and the number are enforced by that script, but a captain still has to use it, so they keep an honest agent on track and don't lock anything. The board stays on the machine where the captain keeps it. Captains you already have start one when you press **Have it keep one** under **Tasks…**.
+
 ## Triggers
 
 ![A trigger in the chat: a pixel bolt, a dotted wire and the captain it wakes. Under it, an email that just came in and the answer the captain drafted](media/trigger.webp)
@@ -137,7 +151,7 @@ A card in the chat shows the trigger live. Test it, switch it off, or tell the c
 - **It tells you when it breaks.** The captain hears about it with the error, and fixes its own program.
 - **What happened is never an order.** Text from outside reaches the captain marked as information, and it can't answer a question the captain asked you.
 
-A small background process on that machine, the lookout, keeps the programs running, also after a restart. It's [one file](skills/captains/scripts/triggers.mjs), starts with the first trigger and removes itself after the last one. The programs run as you, like any command your agent runs, so ask your captain to show you one if you want to know what it does. Triggers stay on the machine they were made on.
+A small background process on that machine, the lookout, keeps the programs running, also after a restart. It's [one file](skills/captains/scripts/triggers.mjs), starts with the first trigger or task and removes itself after the last one. The programs run as you, like any command your agent runs, so ask your captain to show you one if you want to know what it does. Triggers stay on the machine they were made on.
 
 The captain has no command to raise its daily limit, and is told not to. But it isn't locked: the count and the limit are in `~/.t3-captains/wakes.json`, and an agent that can run commands as you can also change your files. It stops a captain that fires too often, not one that tries to get around it.
 

@@ -5,6 +5,7 @@ import {
   ActivityIcon,
   CalendarClockIcon,
   LaptopIcon,
+  ListChecksIcon,
   MessageCircleIcon,
   PauseIcon,
   ZapIcon,
@@ -23,6 +24,7 @@ import {
 import { Homes } from "./Homes";
 import { type Mood, PixelAvatar } from "./PixelAvatar";
 import { liveTriggersOf, pausedUntil, useBoards, wakesOf } from "./triggers";
+import { boardsOf, tallyOf, tallyText, useWork } from "./work";
 
 type Thread = EnvironmentThreadShell;
 
@@ -120,6 +122,7 @@ export function CaptainCard(props: {
   const isBusy = props.presenceOf(captain.thread) === "working";
   const crew = captain.workers;
   const boards = useBoards((state) => state.boards);
+  const tally = tallyOf(boardsOf(useWork((state) => state.work), captain.bodies));
   const listensTo = liveTriggersOf(boards, captain.bodies);
   const paused = wakesOf(boards, captain.bodies).find(
     (wakes) => pausedUntil(wakes, props.now) !== null,
@@ -153,6 +156,9 @@ export function CaptainCard(props: {
                 {words}
               </span>,
             )
+          : null}
+        {tally && tally.going + tally.next + tally.done > 0
+          ? fact(<ListChecksIcon className="size-3" />, tallyText(tally))
           : null}
         {props.nextRun
           ? fact(
