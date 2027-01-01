@@ -65,6 +65,7 @@ jobs:
         with:
           node-version: 22
       - run: node --test tests/triggers.test.mjs
+      - run: node --test tests/work.test.mjs
       - name: The background service
         run: node --test tests/service.test.mjs
         env:
