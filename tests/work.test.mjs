@@ -88,6 +88,11 @@ test("two tasks don't share files", () => {
   assert.equal(clash(["src\\auth"], ["src/auth/"]), 1);
   assert.equal(clash(["**/*.md"], ["src"]), 1);
   assert.equal(clash(["src/authors.ts"], ["src/auth"]), undefined);
+  for (const [mine, theirs] of [["src/auth.test.ts", "src/auth*.ts"], ["src/a*.ts", "src/auth*.ts"], ["src", "src/auth*.ts"], ["src/auth/login.ts", "src/auth?"]]) {
+    assert.equal(clash([mine], [theirs]), 1, `${mine} and ${theirs}`);
+    assert.equal(clash([theirs], [mine]), 1, `${theirs} and ${mine}`);
+  }
+  assert.equal(clash(["src/cart.ts"], ["src/auth*.ts"]), undefined);
   assert.equal(clash(["src/auth"], ["src/auth"], { in: "shop" }), undefined, "another repository");
   assert.equal(clash([], ["src"]), undefined, "says nothing about files");
 });
@@ -152,6 +157,25 @@ test("whoever did it can't check it", together, () => {
   thread("w2", "completed", { model: "another-model" });
   run(...done, "--checked-by", "w2");
   assert.deepEqual(board().tasks[0].checkedBy, { thread: "w2", model: "another-model" });
+});
+
+test("a started task can go back for later", together, () => {
+  const { run, refused, board, thread } = stage();
+  run("add", "One", "--files", "src");
+  run("add", "Two", "--files", "src/a.ts");
+  thread("w1", "running");
+  run("start", "1", "--thread", "w1");
+  assert.match(refused("edit", "1", "--later"), /still works/u);
+  thread("w1", "completed");
+  run("edit", "1", "--later");
+  const [one, two] = board().tasks;
+  assert.deepEqual([one.state, one.later, one.thread], ["next", true, undefined]);
+  assert.equal(two.wait, undefined, "its files are free");
+  assert.deepEqual(slipped({ ...board(), tasks: [one] }, () => "quiet"), [], "nobody is reminded of it");
+  run("start", "2", "--me");
+  run("edit", "2", "--later");
+  run("start", "1", "--me");
+  assert.equal(board().tasks[0].later, undefined);
 });
 
 test("refuses loops, bad questions and its own limit", together, () => {

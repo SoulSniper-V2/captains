@@ -717,16 +717,25 @@ export const isOpen = ({ state }) => state === "next" || state === "going";
 const hasOpenWork = (board) => board.tasks.some(isOpen) || board.asks.some(({ answer }) => answer === undefined);
 export const isAnyWorkOpen = () => Object.values(readJson(WORK)?.captains ?? {}).some(hasOpenWork);
 
-/** The part of a path before its first wildcard, so `src/auth/**` is the folder. */
-const plainPath = (file) => file.replaceAll("\\", "/").replace(/^\.\//u, "").split(/[*?[{]/u)[0].replace(/\/+$/u, "");
-const areSame = (one, other) => one === other || one === "" || other === "" || other.startsWith(`${one}/`) || one.startsWith(`${other}/`);
+/**
+ * What a path surely starts with. A wildcard can stand for anything after that, so `src/auth*.ts`
+ * covers all that begins with `src/auth`. Too much rather than too little.
+ */
+function startOf(file) {
+  const plain = file.replaceAll("\\", "/").replace(/^\.\//u, "");
+  const at = plain.search(/[*?[{]/u);
+  return at < 0 ? { start: plain.replace(/\/+$/u, ""), isOpen: false } : { start: plain.slice(0, at), isOpen: true };
+}
+const covers = (one, other) =>
+  one.start === "" || other.start === one.start || other.start.startsWith(one.isOpen ? one.start : `${one.start}/`);
+const areSame = (one, other) => covers(one, other) || covers(other, one);
 
 /** The task that works on the same files right now, if there is one. */
 export const inTheWay = (task, tasks) =>
   tasks.find(
     (other) =>
       other.id !== task.id && other.state === "going" && (other.in ?? "") === (task.in ?? "") &&
-      task.files.some((file) => other.files.some((theirs) => areSame(plainPath(file), plainPath(theirs)))),
+      task.files.some((file) => other.files.some((theirs) => areSame(startOf(file), startOf(theirs)))),
   );
 
 /** What keeps a task from starting, and which tasks that are. Null when nothing does. */

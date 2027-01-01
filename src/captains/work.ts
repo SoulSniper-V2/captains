@@ -277,6 +277,9 @@ export async function wishFor(
     await loadWork(environmentId);
     return true;
   }
+  // The user hears that it didn't work, so it must not happen later after all. An answer may: the
+  // captain has it already, and only an open question takes it.
+  if (wish.do !== "answer") await writeText(environmentId, root, file, "{}");
   return false;
 }
 

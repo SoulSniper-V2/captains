@@ -169,6 +169,13 @@ const COMMANDS = {
   edit(board, [id], flags) {
     const task = openIn(board, idOf(id));
     describe(task, flags, board);
+    if (flags.later && task.state === "going") {
+      // Back on the pile, so that its files and its place are free again.
+      task.state = "next";
+      delete task.thread;
+      delete task.startedAt;
+      return `#${task.id} is for later. Nothing holds its files now.`;
+    }
     const other = task.state === "going" ? inTheWay(task, board.tasks) : undefined;
     if (other) refuse(`#${task.id} can't take those files: #${other.id} works on them.`);
     return `Changed #${task.id}.`;
@@ -272,7 +279,7 @@ async function main([command, ...args]) {
   const t3Command = flags.t3 ?? findT3();
   if (!saved && t3Command === null) fail("There is no `t3` command here. Run `npx t3@latest install`, then try again.");
   const task = saved?.tasks.find(({ id }) => id === numberOf(words[0]));
-  if (command === "done" && task?.thread && task.thread !== thread) {
+  if ((command === "done" || (command === "edit" && flags.later)) && task?.state === "going" && task.thread && task.thread !== thread) {
     const state = await threadState(saved, task.thread);
     if (state !== null && isBusyNow(state.status)) fail(`Its thread still works on #${task.id}. Wait until it ends, then look at what it did.`);
   }
