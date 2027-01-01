@@ -902,8 +902,13 @@ function fail(text) {
   process.exit(1);
 }
 
-/** Windows keeps the folder, by then empty, until the lookout has stopped the program in it. */
+/**
+ * Without its trigger.json the lookout stops the program. Windows keeps the folder until then, and
+ * `rmSync` on the folder itself would fail there before it removes a single file.
+ */
 function removeFolder(dir) {
+  fs.rmSync(path.join(dir, "trigger.json"), { force: true });
+  for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
   const again = (tries) => {
     try {
       fs.rmdirSync(dir);
@@ -911,12 +916,7 @@ function removeFolder(dir) {
       if (tries > 0 && fs.existsSync(dir)) setTimeout(again, 250, tries - 1);
     }
   };
-  try {
-    fs.rmSync(dir, { recursive: true, force: true });
-  } catch (error) {
-    if (!WINDOWS || fs.existsSync(path.join(dir, "trigger.json"))) throw error;
-    setTimeout(again, 250, 40);
-  }
+  again(40);
 }
 
 function act(what, name) {
