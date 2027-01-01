@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { DAILY, DAILY_MOST, isQuiet, newIn, readEvent, readQuiet, wakesLeft, wakeText } from "../skills/captains/scripts/triggers.mjs";
+import { DAILY, DAILY_MOST, isQuiet, newIn, readEvent, readQuiet, wakesLeft, wakeText, withWakeBack } from "../skills/captains/scripts/triggers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../skills/captains/scripts/triggers.mjs", import.meta.url));
 const windows = process.platform === "win32";
@@ -131,6 +131,10 @@ test("a captain has so many wakes a day, and a new day starts over", () => {
   assert.equal(wakesLeft({ ...entry, limit: 6 }, noon).left, 0);
   for (const limit of [0, -1, 1.5, "50", null, Infinity, DAILY_MOST + 1]) assert.equal(wakesLeft({ ...entry, limit }, noon).limit, DAILY);
   for (const used of [-5, "3", null]) assert.equal(wakesLeft({ ...entry, used }, noon).used, 0);
+  // One that did not arrive is given back, but never to another day.
+  assert.equal(withWakeBack(entry, entry.day).used, 29);
+  assert.deepEqual(withWakeBack({ ...entry, used: 1 }, "2026-01-01"), { ...entry, used: 1 });
+  assert.equal(withWakeBack({ ...entry, used: 0 }, entry.day).used, 0);
 });
 
 test("only a real true is urgent", () => {

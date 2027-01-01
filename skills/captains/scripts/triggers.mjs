@@ -133,8 +133,18 @@ function keepWakes(thread, change) {
 }
 
 /** Takes one before it is sent, so that no crash and no second trigger gets one for free. */
-const takeWake = (thread) => keepWakes(thread, (used) => ({ used: used + 1 }));
-const giveWakeBack = (thread) => keepWakes(thread, (used) => ({ used: Math.max(0, used - 1) }));
+function takeWake(thread) {
+  const day = dayOf(now());
+  keepWakes(thread, (used) => ({ used: used + 1 }));
+  return day;
+}
+/** Only to the day it was taken from: one from before midnight is no longer in today's count. */
+export const withWakeBack = (entry, day) =>
+  entry?.day === day && entry.used > 0 ? { ...entry, used: entry.used - 1 } : entry;
+function giveWakeBack(thread, day) {
+  const all = readJson(WAKES) ?? {};
+  writeJson(WAKES, { ...all, [thread]: withWakeBack(all[thread], day) });
+}
 const pausedText = ({ used }) => `Paused until midnight. It woke ${used} times today, which is the limit`;
 
 // ---- Events ----------------------------------------------------------------------------------
@@ -501,15 +511,16 @@ class Watcher {
     // Again, because another trigger of this captain may have been faster.
     const today = wakesToday(trigger.thread);
     if (today.left === 0) return pausedText(today);
+    let day;
     try {
-      takeWake(trigger.thread);
+      day = takeWake(trigger.thread);
     } catch (error) {
       return `Can't count how often it wakes, so it doesn't: ${error.message}`;
     }
     const sent = await t3(trigger, ["thread", "send", trigger.thread, "-"], text);
     if (!sent.ok) {
       // One that took too long may have arrived.
-      if (!sent.isUnsure) giveWakeBack(trigger.thread);
+      if (!sent.isUnsure) giveWakeBack(trigger.thread, day);
       return `Could not wake the captain: ${sent.problem}`;
     }
     if (!isTest) state.wakes.push(now());
