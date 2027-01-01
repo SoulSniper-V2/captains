@@ -28,6 +28,7 @@ import {
   Fragment,
   type MouseEvent,
   type ReactNode,
+  type SyntheticEvent,
   useEffect,
   useState,
 } from "react";
@@ -114,6 +115,26 @@ const TIME_CLASS = "shrink-0 text-sidebar-muted-foreground text-xs tabular-nums"
 /** The captain or section color, set on an element and read by its children. */
 const HUE = "--captain-hue";
 const hue = (color: string) => ({ [HUE]: color }) as CSSProperties;
+interface TileRoom {
+  /** How far a tile's button reaches past the tile, over the next ones in its row. */
+  readonly reach: number;
+  /** From there to the card, which opens beside the sidebar. */
+  readonly offset: number;
+}
+const CARD_GAP = 12;
+/**
+ * T3 Code ignores hovers on anything between a card's trigger and the card. So a tile's button
+ * reaches over the next tiles, and only the face inside it takes the pointer. It stops at the last
+ * tile, so crossing the empty cells after it keeps the card open.
+ */
+const roomBeside = (tile: HTMLElement): TileRoom => {
+  const grid = tile.parentElement!;
+  const { top, right } = tile.getBoundingClientRect();
+  const last = grid.lastElementChild!.getBoundingClientRect();
+  const gridRight = grid.getBoundingClientRect().right;
+  const rowRight = last.top === top ? last.right : gridRight;
+  return { reach: rowRight - right, offset: gridRight - rowRight + CARD_GAP };
+};
 const TARGET_CLASS =
   "bg-[color-mix(in_srgb,var(--captain-hue)_14%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--captain-hue)_55%,transparent)] ring-inset";
 const OPEN_CLASS =
@@ -297,8 +318,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
   const dragItem = useSidebarDrag((state) => state.item);
   const target = useSidebarDrag((state) => state.target);
   const close = closeRequest;
-  // A tile's card opens beside the sidebar. Beside the tile, it would cover the next one.
-  const [cardOffset, setCardOffset] = useState(4);
+  const [tileRooms, setTileRooms] = useState<Readonly<Record<string, TileRoom>>>({});
 
   const machineOf = (id: EnvironmentId) =>
     props.environments.length > 1
@@ -847,18 +867,18 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     const isActive = isCaptainAt(captain, routeThreadKey);
     const presence = captainPresence(captain);
     const jump = props.jumpLabels?.get(threadKeyOf(thread));
+    const { reach, offset } = tileRooms[captain.key] ?? { reach: 0, offset: CARD_GAP };
+    const measure = (event: SyntheticEvent<HTMLElement>) => {
+      const room = roomBeside(event.currentTarget);
+      setTileRooms((rooms) => ({ ...rooms, [captain.key]: room }));
+    };
     return (
       <div
         key={captain.key}
         {...crewZone(captain)}
         {...captainDragProps(captain)}
-        onPointerEnter={(event) => {
-          const tile = event.currentTarget;
-          const grid = tile.closest(`[${DROP.tiles}]`) ?? tile;
-          setCardOffset(
-            grid.getBoundingClientRect().right - tile.getBoundingClientRect().right + 12,
-          );
-        }}
+        onPointerEnter={measure}
+        onFocusCapture={measure}
         style={hue(LOOK_COLORS[captain.look.color])}
         className={cn(
           "relative rounded-xl",
@@ -872,7 +892,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
         <ThreadHoverCardTrigger
           card={card(captain)}
           side="right"
-          sideOffset={cardOffset}
+          sideOffset={offset}
           disabled={dragItem !== null}
           render={
             <button
@@ -881,51 +901,56 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
               {...(isTiny ? { "aria-label": thread.title } : {})}
               onClick={() => props.onOpen(refOf(thread))}
               onContextMenu={(event) => void captainMenu(event, captain)}
-              className={cn(
-                ROW_CLASS,
-                "relative flex-col overflow-hidden rounded-xl",
-                isTiny
-                  ? "px-0.5 py-1.5"
-                  : isSmall
-                    ? "gap-1 px-0.5 pt-2 pb-1.5"
-                    : "gap-1.5 px-1 pt-3 pb-2",
-                isActive && OPEN_CLASS,
-              )}
+              className="group/captain-tile pointer-events-none box-content block w-full outline-none"
+              style={{ paddingInlineEnd: reach }}
             />
           }
         >
-          {isActive ? (
-            <span
-              aria-hidden
-              className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_38%,color-mix(in_srgb,var(--captain-hue)_30%,transparent),transparent_68%)]"
-            />
-          ) : null}
-          <span className="relative transition-transform duration-150 group-hover/captain-row:-translate-y-0.5 motion-reduce:transition-none">
-            {aura(captain)}
-            <PixelAvatar
-              look={captain.look}
-              mood={mood(captain)}
-              className={cn("relative", isTiny ? "size-7" : isSmall ? "size-8" : "size-12")}
-            />
-            <span className={cn("absolute -end-1.5 bottom-0 flex", isTiny && TINY_BADGE_CLASS)}>
-              <PresenceBadge presence={presence} />
+          <span
+            className={cn(
+              ROW_CLASS,
+              "pointer-events-auto relative flex-col overflow-hidden rounded-xl group-focus-visible/captain-tile:ring-2 group-focus-visible/captain-tile:ring-ring group-focus-visible/captain-tile:ring-inset",
+              isTiny
+                ? "px-0.5 py-1.5"
+                : isSmall
+                  ? "gap-1 px-0.5 pt-2 pb-1.5"
+                  : "gap-1.5 px-1 pt-3 pb-2",
+              isActive && OPEN_CLASS,
+            )}
+          >
+            {isActive ? (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_38%,color-mix(in_srgb,var(--captain-hue)_30%,transparent),transparent_68%)]"
+              />
+            ) : null}
+            <span className="relative transition-transform duration-150 group-hover/captain-row:-translate-y-0.5 motion-reduce:transition-none">
+              {aura(captain)}
+              <PixelAvatar
+                look={captain.look}
+                mood={mood(captain)}
+                className={cn("relative", isTiny ? "size-7" : isSmall ? "size-8" : "size-12")}
+              />
+              <span className={cn("absolute -end-1.5 bottom-0 flex", isTiny && TINY_BADGE_CLASS)}>
+                <PresenceBadge presence={presence} />
+              </span>
             </span>
+            {isTiny && !jump ? null : (
+              <span
+                className={cn(
+                  "relative w-full truncate text-center font-medium",
+                  isTiny
+                    ? "absolute inset-x-0 bottom-0 bg-sidebar/80 text-2xs"
+                    : isSmall
+                      ? "text-xs"
+                      : "text-sm",
+                )}
+                dir="auto"
+              >
+                {jump ?? thread.title}
+              </span>
+            )}
           </span>
-          {isTiny && !jump ? null : (
-            <span
-              className={cn(
-                "relative w-full truncate text-center font-medium",
-                isTiny
-                  ? "absolute inset-x-0 bottom-0 bg-sidebar/80 text-2xs"
-                  : isSmall
-                    ? "text-xs"
-                    : "text-sm",
-              )}
-              dir="auto"
-            >
-              {jump ?? thread.title}
-            </span>
-          )}
         </ThreadHoverCardTrigger>
         <Homes captain={captain} className="pointer-events-none absolute start-1.5 top-1.5" />
         {captain.workers.length > 0 && !isTiny ? (
