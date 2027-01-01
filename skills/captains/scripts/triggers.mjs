@@ -14,6 +14,7 @@
  * that, in the sidebar.
  *
  * One small process per machine, the lookout, keeps the programs running and calls `t3 thread send`.
+ * It also looks after the boards of work.mjs next to this file, and wakes a captain that lost a task.
  * It needs Node and nothing else. https://github.com/SoulSniper-V2/captains
  */
 import { execFile, execFileSync, spawn } from "node:child_process";
@@ -32,6 +33,8 @@ const SELF = path.join(HOME, "lookout.json");
 const LOG = path.join(HOME, "lookout.log");
 /** How often each captain woke today, and how often it may. Not with its triggers, which it can remove. */
 const WAKES = path.join(HOME, "wakes.json");
+/** The captains' tasks and questions, which work.mjs writes. The sidebar reads it too. */
+export const WORK = path.join(HOME, "work.json");
 
 const WINDOWS = process.platform === "win32";
 const LABEL = "sh.captains.lookout";
@@ -39,6 +42,7 @@ const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 /** Shorter only in tests. */
 const TICK = Number(process.env.CAPTAINS_TICK ?? SECOND);
+const HASTE = Number(process.env.CAPTAINS_HASTE ?? 1);
 
 const BEAT = 20 * SECOND;
 const STALE = 90 * SECOND;
@@ -60,12 +64,12 @@ export const DAILY_MOST = 500;
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 
-const now = () => Date.now();
+export const now = () => Date.now();
 const iso = (time) => (time ? new Date(time).toISOString() : null);
 const hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 20);
-const cut = (text, length) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
+export const cut = (text, length) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
 
-function readJson(file) {
+export function readJson(file) {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
@@ -274,7 +278,7 @@ function note(text) {
   }
 }
 
-const findT3 = () =>
+export const findT3 = () =>
   [
     process.env.T3CODE_CLI_PATH,
     ...(process.env.PATH ?? "").split(path.delimiter).map((dir) => path.join(dir, "t3")),
@@ -284,7 +288,8 @@ const findT3 = () =>
     .flatMap((file) => (file ? (WINDOWS ? [`${file}.cmd`, `${file}.exe`, file] : [file]) : []))
     .find((file) => fs.existsSync(file)) ?? null;
 
-function t3(trigger, args, input) {
+/** `trigger` is whatever knows which T3 Code to ask. */
+export function t3(trigger, args, input) {
   return new Promise((resolve) => {
     const env = { ...process.env, ...(trigger.t3Home ? { T3CODE_HOME: trigger.t3Home } : {}) };
     const command = fs.existsSync(trigger.t3) ? trigger.t3 : (findT3() ?? trigger.t3);
@@ -506,8 +511,7 @@ class Watcher {
     }
     // A message to a thread that asks something becomes the answer. An email must never be that.
     if (thread.pendingRequestCount > 0) return "Waits for your answer in the chat";
-    const isBusy = ["running", "starting", "queued", "preparing"].includes(thread.status);
-    if (isBusy && now() - since < WAIT_FOR_BUSY) return "Waits until the captain is free";
+    if (isBusyNow(thread.status) && now() - since < WAIT_FOR_BUSY) return "Waits until the captain is free";
     // Again, because another trigger of this captain may have been faster.
     const today = wakesToday(trigger.thread);
     if (today.left === 0) return pausedText(today);
@@ -650,6 +654,253 @@ class Watcher {
   }
 }
 
+// ---- Work that must not be forgotten ---------------------------------------------------------
+
+/** How many tasks of a captain run at once until its user picks something else. */
+export const AT_ONCE = 5;
+export const AT_ONCE_MOST = 20;
+/** How long something may lie still before the captain hears about it. */
+const STILL = (10 * MINUTE) / HASTE;
+/** A thread that can't be seen from here may still be fine. */
+const UNSEEN = 18 * STILL;
+const LOOK_AT_WORK = MINUTE / HASTE;
+/** After that only its user can help. */
+export const NUDGES = 3;
+
+export const isBusyNow = (status) => ["running", "starting", "queued", "preparing"].includes(status);
+
+/**
+ * Changes the boards while nobody else does: captains and the lookout write the same file. What
+ * `change` returns comes back, and nothing is saved when it throws.
+ */
+export function withWork(change) {
+  const lock = `${WORK}.lock`;
+  fs.mkdirSync(HOME, { recursive: true });
+  for (let tries = 0; ; tries++) {
+    try {
+      fs.mkdirSync(lock);
+      break;
+    } catch (error) {
+      // Windows says EPERM while the last one is still being taken away.
+      if (error.code !== "EEXIST" && error.code !== "EPERM") throw error;
+      try {
+        if (now() - fs.statSync(lock).mtimeMs > 10 * SECOND) fs.rmdirSync(lock);
+      } catch {
+        // Gone already.
+      }
+      if (tries > 300) throw new Error(`Something else keeps ${lock}. If nothing runs, remove it.`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 + Math.random() * 30);
+    }
+  }
+  try {
+    const saved = readJson(WORK);
+    // Starting over would lose what it holds.
+    if (saved === null && fs.existsSync(WORK)) throw new Error(`${WORK} can't be read. Repair it or move it away.`);
+    const all = saved ?? { v: 1, captains: {} };
+    const before = JSON.stringify(all);
+    const result = change(all.captains);
+    // For the sidebar, which shows why something hasn't started.
+    for (const board of Object.values(all.captains))
+      for (const task of board.tasks) {
+        const wait = task.state === "next" ? waitOf(task, board) : null;
+        if (wait) task.wait = wait;
+        else delete task.wait;
+      }
+    if (JSON.stringify(all) !== before) writeJson(WORK, { ...all, at: iso(now()) });
+    return result;
+  } finally {
+    fs.rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+export const isOpen = ({ state }) => state === "next" || state === "going";
+const hasOpenWork = (board) => board.tasks.some(isOpen) || board.asks.some(({ answer }) => answer === undefined);
+export const isAnyWorkOpen = () => Object.values(readJson(WORK)?.captains ?? {}).some(hasOpenWork);
+
+/** The part of a path before its first wildcard, so `src/auth/**` is the folder. */
+const plainPath = (file) => file.replaceAll("\\", "/").replace(/^\.\//u, "").split(/[*?[{]/u)[0].replace(/\/+$/u, "");
+const areSame = (one, other) => one === other || one === "" || other === "" || other.startsWith(`${one}/`) || one.startsWith(`${other}/`);
+
+/** The task that works on the same files right now, if there is one. */
+export const inTheWay = (task, tasks) =>
+  tasks.find(
+    (other) =>
+      other.id !== task.id && other.state === "going" && (other.in ?? "") === (task.in ?? "") &&
+      task.files.some((file) => other.files.some((theirs) => areSame(plainPath(file), plainPath(theirs)))),
+  );
+
+/** What keeps a task from starting, and which tasks that are. Null when nothing does. */
+export function waitOf(task, board) {
+  const before = task.after.filter((id) => board.tasks.some((other) => other.id === id && isOpen(other)));
+  if (before.length > 0) return { why: "after", ids: before };
+  const other = inTheWay(task, board.tasks);
+  if (other) return { why: "files", ids: [other.id] };
+  const going = board.tasks.filter(({ state }) => state === "going");
+  return going.length >= board.atOnce ? { why: "room", ids: going.map(({ id }) => id) } : null;
+}
+
+export function heldBy(task, board) {
+  const wait = waitOf(task, board);
+  if (wait === null) return null;
+  const { why, ids } = wait;
+  if (why === "after") return `waits for ${ids.map((id) => `#${id}`).join(" and ")}`;
+  return why === "files" ? `#${ids[0]} works on the same files` : `${ids.length} tasks run already`;
+}
+
+/**
+ * Tasks that nobody moves, with the reason. `statusOf` says how a thread is: "working", "asks",
+ * "quiet", "gone", or null when it can't be seen from here.
+ */
+export function slipped(board, statusOf) {
+  const asked = new Set(board.asks.filter(({ answer }) => answer === undefined).map(({ task }) => task));
+  const rows = [];
+  for (const task of board.tasks) {
+    // It waits for the user, and that is fine.
+    if (asked.has(task.id) || !isOpen(task)) continue;
+    const say = (why, patience = STILL) => rows.push({ id: task.id, title: task.title, why, patience });
+    if (task.state === "next") {
+      if (!task.later && heldBy(task, board) === null) say("Nothing holds it up, and nobody has started it.");
+      continue;
+    }
+    if (!task.thread) say("You started it, but no thread is on it.");
+    else if (task.thread === board.thread) say("You said you would do it yourself, and it is still open.");
+    else {
+      const status = statusOf(task.thread);
+      if (status === "quiet") say("Its thread has stopped, and the task is still open.");
+      else if (status === "asks") say("Its thread waits for an answer.");
+      else if (status === "gone") say("Its thread is archived or gone, and the task is still open.");
+      else if (status === null) say("Its thread can't be seen from this machine. Look how far it got.", UNSEEN);
+    }
+  }
+  return rows;
+}
+
+export function nudgeText(rows, board) {
+  const tag = `trigger-${randomBytes(4).toString("hex")}`;
+  const events = rows.map(({ id, title, why }) => ({ title: `#${id} ${title}`, text: why }));
+  return `⚡ ${rows.length === 1 ? "A task stopped moving" : `${rows.length} tasks stopped moving`}${MARK}These tasks are open on your board, and nobody works on them. Take care of every one of them, not only the first: start it, read its thread and close it with proof, steer it, or drop it. If one needs the user, ask with \`work.mjs ask\` and go on with the rest. If one is for some other day, mark it with \`work.mjs edit <id> --later\`.
+
+<${tag}>
+${quoted(events)}
+</${tag}>
+${board.tasks.filter(({ state }) => state === "going").length} of at most ${board.atOnce} run now. Your captains skill says how under "Keep the board". Don't tell the user about this message. Only tell them what they need to know.`;
+}
+
+/** Looks after the boards. One for all captains. */
+class Foreman {
+  constructor() {
+    this.lookAt = 0;
+    this.isLooking = false;
+    /** Since when each thing lies still. Starts over with the lookout, so a restart never nags. */
+    this.since = new Map();
+  }
+
+  tick() {
+    if (this.isLooking || now() < this.lookAt) return;
+    this.isLooking = true;
+    this.lookAt = now() + LOOK_AT_WORK;
+    this.look()
+      .catch((error) => note(`work: ${error.stack}`))
+      .finally(() => (this.isLooking = false));
+  }
+
+  async look() {
+    const captains = readJson(WORK)?.captains ?? {};
+    const seen = new Set();
+    for (const [thread, board] of Object.entries(captains)) {
+      if (!hasOpenWork(board)) continue;
+      const own = await this.statusOf(board, thread);
+      // Busy, asked something itself, or out of reach. A captain that is gone needs no help.
+      if (own !== "quiet") continue;
+      const statuses = new Map();
+      for (const task of board.tasks)
+        if (task.state === "going" && task.thread && task.thread !== thread && !statuses.has(task.thread))
+          statuses.set(task.thread, await this.statusOf(board, task.thread));
+      const rows = slipped(board, (id) => statuses.get(id) ?? null);
+      const keyOf = (row) => `${thread} ${row.id} ${row.why}`;
+      for (const row of rows) {
+        seen.add(keyOf(row));
+        if (!this.since.has(keyOf(row))) this.since.set(keyOf(row), now());
+      }
+      const ripe = rows.filter((row) => now() - this.since.get(keyOf(row)) >= row.patience);
+      if (ripe.length > 0) await this.nudge(thread, board, ripe);
+      else if (rows.length === 0 && board.nudge) this.keep(thread, null);
+    }
+    for (const key of this.since.keys()) if (!seen.has(key)) this.since.delete(key);
+  }
+
+  async statusOf(board, id) {
+    const show = await t3(board, ["thread", "show", id, "--json", "--messages", "0"]);
+    if (!show.ok) return null;
+    try {
+      const { thread } = JSON.parse(show.stdout);
+      if (!thread || thread.archived) return "gone";
+      if (thread.pendingRequestCount > 0) return "asks";
+      // "waiting" is for something in the background, which wakes it by itself.
+      return isBusyNow(thread.status) || thread.status === "waiting" ? "working" : "quiet";
+    } catch {
+      return null;
+    }
+  }
+
+  async nudge(thread, board, rows) {
+    const about = hash(rows.map(({ id, why }) => `${id} ${why}`).sort().join("\n"));
+    // Something moved since the last time, so it is not stuck.
+    const last = board.nudge?.about === about ? board.nudge : { about, count: 0, at: 0 };
+    if (last.count >= NUDGES || now() - last.at < STILL * 5 ** last.count) return;
+    if (wakesToday(thread).left === 0) return;
+    const day = takeWake(thread);
+    const sent = await t3(board, ["thread", "send", thread, "-"], nudgeText(rows, board));
+    if (!sent.ok) {
+      if (!sent.isUnsure) giveWakeBack(thread, day);
+      return note(`work: could not wake ${thread}: ${sent.problem}`);
+    }
+    note(`work: woke ${thread} for ${rows.length}`);
+    this.keep(thread, { about, count: last.count + 1, at: now() });
+  }
+
+  keep(thread, nudge) {
+    withWork((captains) => {
+      if (!captains[thread]) return;
+      if (nudge) captains[thread].nudge = nudge;
+      else delete captains[thread].nudge;
+    });
+  }
+}
+
+const withText = (value, length) => (typeof value === "string" ? cut(value.trim(), length) : "");
+
+/** What a person pressed in the sidebar. It can only leave a note in T3 Code's own folder. */
+function takeWorkWishes() {
+  const captains = readJson(WORK)?.captains ?? {};
+  const roots = new Set(Object.values(captains).flatMap(({ scratch }) => scratch ?? []));
+  for (const root of roots) {
+    const dir = path.join(root, "captains", "work");
+    let files = [];
+    try {
+      files = fs.readdirSync(dir).filter((file) => file.endsWith(".json"));
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      const wish = readJson(path.join(dir, file)) ?? {};
+      fs.rmSync(path.join(dir, file), { force: true });
+      withWork((all) => {
+        const board = all[wish.thread];
+        if (!board) return;
+        if (wish.do === "answer") {
+          const ask = board.asks.find(({ id, answer }) => id === wish.ask && answer === undefined);
+          const answer = withText(wish.answer, 2_000);
+          if (ask && answer) Object.assign(ask, { answer, answeredAt: iso(now()) });
+        } else if (wish.do === "rules" && typeof wish.rules === "string")
+          board.rules = wish.rules.split("\n").map((rule) => withText(rule, 500)).filter(Boolean).slice(0, 40);
+        else if (wish.do === "at-once" && Number.isInteger(wish.atOnce) && wish.atOnce >= 1 && wish.atOnce <= AT_ONCE_MOST)
+          board.atOnce = wish.atOnce;
+      });
+    }
+  }
+}
+
 const span = (ms) => {
   const seconds = Math.max(1, Math.round(ms / SECOND));
   if (seconds < 90) return `${seconds} s`;
@@ -666,7 +917,7 @@ const isAlive = (pid) => {
   }
 };
 
-const lookout = () => {
+export const lookout = () => {
   const self = readJson(SELF);
   return self !== null && isAlive(self.pid) && now() - self.at < STALE ? self : null;
 };
@@ -684,6 +935,7 @@ function runLookout() {
   if (other !== null && other.pid !== process.pid) return;
   const version = versionOf(fileURLToPath(import.meta.url));
   const watchers = new Map();
+  const foreman = new Foreman();
   let shown = "";
   let beatAt = 0;
   let idleSince = 0;
@@ -737,6 +989,8 @@ function runLookout() {
       }
       watcher.tick();
     }
+    takeWorkWishes();
+    foreman.tick();
     const rows = [...watchers.values()].map((watcher) => watcher.row());
     const kept = readJson(WAKES) ?? {};
     const wakes = Object.fromEntries([...new Set(rows.map(({ thread }) => thread))].map((thread) => {
@@ -750,7 +1004,7 @@ function runLookout() {
       writeJson(SELF, { pid: process.pid, at: beatAt, version });
       writeJson(BOARD, { v: 1, at: iso(beatAt), triggers: rows, wakes });
     }
-    idleSince = present.size > 0 ? 0 : idleSince || now();
+    idleSince = present.size > 0 || isAnyWorkOpen() ? 0 : idleSince || now();
     // Nothing to look out for, so nothing stays behind on the machine.
     if (idleSince && now() - idleSince > MINUTE && !process.env.CAPTAINS_NO_SERVICE) {
       fs.rmSync(SELF, { force: true });
@@ -881,7 +1135,7 @@ function removeService() {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Starts the lookout, or a newer version of it. */
-async function ensureLookout() {
+export async function ensureLookout() {
   const here = fileURLToPath(import.meta.url);
   const version = versionOf(here);
   const running = lookout();
@@ -908,7 +1162,7 @@ async function ensureLookout() {
 
 // ---- Commands --------------------------------------------------------------------------------
 
-function fail(text) {
+export function fail(text) {
   console.error(text);
   process.exit(1);
 }
@@ -1065,8 +1319,9 @@ async function main([command, ...args]) {
   if (command === "list") return list(flags);
   if (command === "limit" || command === "daily") return fail(ONLY_THE_USER);
   if (command === "update") {
-    if (names().length > 0) await ensureLookout();
-    return console.log(names().length > 0 ? "Up to date." : "No triggers yet.");
+    const isNeeded = names().length > 0 || isAnyWorkOpen();
+    if (isNeeded) await ensureLookout();
+    return console.log(isNeeded ? "Up to date." : "No triggers yet.");
   }
   const name = words[0];
   if (!["test", "on", "off", "rm", "log"].includes(command))

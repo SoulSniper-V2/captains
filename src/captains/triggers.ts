@@ -237,24 +237,23 @@ const LOOK_MS = 3_000;
 /** A machine without triggers gets its first one sooner or later. */
 const LOOK_SELDOM_MS = 30_000;
 
-/** Keeps the lists fresh for as long as the window is seen. */
-export function TriggerLoader({ machines }: { readonly machines: ReadonlyArray<EnvironmentId> }) {
+/** Looks at each machine for as long as the window is seen: often while `look` says so. */
+export function useLooking(
+  machines: ReadonlyArray<EnvironmentId>,
+  look: (machine: EnvironmentId) => Promise<boolean>,
+) {
   const names = machines.join();
   useEffect(() => {
     let stopped = false;
     const timers = machines.map((machine) => {
       const handle: { timer: ReturnType<typeof setTimeout> | undefined } = { timer: undefined };
-      const look = async () => {
-        const board = document.hidden
-          ? useBoards.getState().boards[machine]
-          : await loadBoard(machine).catch(() => null);
+      let isOften = false;
+      const again = async () => {
+        if (!document.hidden) isOften = await look(machine).catch(() => false);
         if (!stopped)
-          handle.timer = setTimeout(
-            () => void look(),
-            board && board.triggers.length > 0 ? LOOK_MS : LOOK_SELDOM_MS,
-          );
+          handle.timer = setTimeout(() => void again(), isOften ? LOOK_MS : LOOK_SELDOM_MS);
       };
-      void look();
+      void again();
       return handle;
     });
     return () => {
@@ -263,6 +262,14 @@ export function TriggerLoader({ machines }: { readonly machines: ReadonlyArray<E
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the names say it all.
   }, [names]);
+}
+
+const lookAtTriggers = async (machine: EnvironmentId) =>
+  ((await loadBoard(machine))?.triggers.length ?? 0) > 0;
+
+/** Keeps the lists fresh. */
+export function TriggerLoader({ machines }: { readonly machines: ReadonlyArray<EnvironmentId> }) {
+  useLooking(machines, lookAtTriggers);
   return null;
 }
 

@@ -1,6 +1,6 @@
 ---
 name: captains
-description: Run Captains in T3 Code for the user. Use when they want a new captain (an agent that owns a job for good), a captain on another machine or in the cloud, an app connected, a message approved in the chat, a routine, to be woken when something happens (an email, a message, a deploy, a file, a process, anything), a new face for a captain, or the sidebar arranged.
+description: Run Captains in T3 Code for the user. Use when they want a new captain (an agent that owns a job for good), a captain on another machine or in the cloud, an app connected, a message approved in the chat, a board of tasks that nobody forgets, a routine, to be woken when something happens (an email, a message, a deploy, a file, a process, anything), a new face for a captain, or the sidebar arranged.
 ---
 
 # Captains
@@ -24,11 +24,74 @@ have those tools, you are not running in T3 Code. Say so, and stop.
    A launched thread joins your group, so call it with action `ungroup` first.
 3. Pin it with `t3_thread_organize` to make it a big tile.
 4. Let it schedule itself with `schedule_task` and `bindToCurrentThread: true`.
-5. Tell it to keep `CAPTAIN.md` in its folder: the brief, decisions, open work, and a "Learned"
-   section with what the user corrected. It reads that before every scheduled run.
+5. Tell it to keep `CAPTAIN.md` in its folder: the brief, decisions, what it must never do, and a
+   "Learned" section with what the user corrected. It reads that before every scheduled run. Open work
+   goes on its board, see below.
 
 One captain per job. Before you make one, look with `t3_thread_list` and `allProjects: true` whether
 somebody has the job already: a captain is a thread whose group id is `captain-` plus its own id.
+
+## Keep the board
+
+A captain with five things to do forgets the third one. So they don't live in the chat. They live on a
+board that `scripts/work.mjs` next to this file keeps, and every command prints what is still open. From
+the web you need it and `triggers.mjs` from the same folder:
+`https://raw.githubusercontent.com/SoulSniper-V2/captains/main/skills/captains/scripts/work.mjs`.
+
+```sh
+W=~/.agents/skills/captains/scripts/work.mjs
+node $W add "Login keeps the session" --files src/auth --means "the session test passes"
+node $W add "New pricing page" --files src/pricing,src/plans.ts
+node $W add "Release 2.1" --after 1,2 --check
+node $W start 1                     # claims src/auth and prints the brief for its thread
+node $W start 1 --thread <its id>   # after you launched it. Or --me, for what you do yourself
+node $W done 1 --proof "pnpm test auth: 14 passed. https://github.com/…/pull/31"
+```
+
+- **Write all of them down first.** Three wishes in one message are three tasks before you start one.
+- **Start everything that can run now**, then end your turn. Results wake you, so never wait in a loop.
+- **No two threads in the same files.** `start` refuses that, and tells you what is in the way. Give
+  `--files` whenever you know them: a folder covers all in it. With several repositories, add `--in shop`.
+- **Fill in the brief.** It has the rules, the files and what done means. You add what the thread can't
+  know: where things are, what was decided, what didn't work.
+- **Done needs proof.** Look at it yourself. "The thread said so" is no proof.
+- **`--check` is for what ships, costs money or can't be undone.** A thread that did none of the work
+  looks at it, best on another company's model. Give it the task and the result, not your opinion. Then
+  `done 3 --proof "…" --checked-by <its id>`. If it finds something, send that to the thread that did it.
+- **Finish before you start.** Close or drop what is going before you add new ideas of your own. What is
+  for some other day gets `--later`.
+- **Rules for everyone** go in with `rule "Use pnpm"`, and are in each brief from then on. The user can
+  change them too.
+
+**When only the user can decide:**
+
+```sh
+node $W ask "Ship 2.1 today?" --options "Ship it|Wait for Monday" --pick 1 --task 3 \
+  --why "All tests pass. 40 people use the old login. Going back takes two minutes."
+```
+
+They see it in the sidebar next to the questions of all other captains, and answer with a click. Put the
+block that it prints in your reply as well. Write options as what happens, never as yes and no. Say what
+you would do, what it costs and how to undo it. Find out yourself what can be found out, and just do
+what is easy to undo. Then go on with everything the answer doesn't touch. If they answer in the chat
+instead, note it with `answer 4 "…"`. If it solved itself, `withdraw 4`.
+
+**If a task lies still** for ten minutes, because its thread ended or because nobody started it, and you
+have nothing else to do, you get a message with all of those. That costs one of your wakes for the day
+(see triggers below). After three times with no change it stops, and the user sees that you are stuck.
+
+At most five tasks run at once. Only the user changes that, under **Tasks…** in your menu. Don't edit
+`~/.t3-captains/work.json`. The board stays on the machine where you keep it.
+
+To show the board, write this alone in your reply. It is live, so don't list the tasks again:
+
+````
+```work
+```
+````
+
+`node $W list`, `edit`, `drop` and `brief <id>` do the rest. Ending a task's thread is up to you:
+settle it with `t3_thread_organize` once the task is done.
 
 ## Draw a face
 

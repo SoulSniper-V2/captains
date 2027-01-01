@@ -93,6 +93,8 @@ import { type ArrangedSidebar, type RowStyle, useSidebarOptions } from "./sideba
 import { LOOK_COLORS } from "./sprites";
 import { liveTriggersOf, TriggerLoader, useBoards } from "./triggers";
 import { useCaptainActions } from "./useCaptainActions";
+import { boardsOf, openAsks, tallyOf, useWork, WorkLoader } from "./work";
+import { NeedsYou, WorkDialog } from "./WorkViews";
 
 type Thread = EnvironmentThreadShell;
 
@@ -156,7 +158,9 @@ export function SidebarNav(props: {
 }) {
   const { inbox, active } = useThreadViews(props.threads, props.partition);
   const { options } = useSidebarOptions();
-  const counts = { inbox: inbox.length, active: active.length, calendar: 0 };
+  const work = useWork();
+  const asks = props.partition.captains.flatMap((captain) => openAsks(work, captain.bodies));
+  const counts = { inbox: inbox.length + asks.length, active: active.length, calendar: 0 };
   // A hidden view that is open stays listed, so there is a way back out of it.
   const shown = VIEWS.filter(
     ({ value }) => !options.hiddenViews.includes(value) || props.view === value,
@@ -310,6 +314,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
   const routines = useRoutines(props.connectedEnvironmentIds);
   const strikes = useBoards((state) => state.strikes);
   const boards = useBoards((state) => state.boards);
+  const work = useWork();
   const lastVisited = useLastVisited();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const actions = useCaptainActions();
@@ -329,10 +334,11 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     urgentPresence([
       presenceOf(captain.thread),
       ...captain.workers.map(presenceOf).filter((presence) => presence !== "unread"),
+      ...(openAsks(work, captain.bodies).length > 0 ? (["attention"] as const) : []),
     ]);
   const sectionNames = sections.map((section) => section.name);
   const sectionNamed = (key: string) => sections.find((section) => section.key === key) ?? null;
-  useEffect(() => useCaptainList.setState({ captains }));
+  useEffect(() => useCaptainList.setState({ captains, openThread: props.onOpen }));
   const captainWith = (key: string) => captains.find((captain) => captain.key === key) ?? null;
   const iconOf = (section: Section): ThreadGroup["icon"] => {
     const chosen = prefsOf(section.key).icon;
@@ -384,6 +390,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     );
     const picked = await showMenu<string>(event, [
       { id: "ask", label: "Send a message…" },
+      { id: "work", label: "Tasks…" },
       { id: "edit", label: "Edit captain…" },
       { id: "routines", label: "Routines and triggers…" },
       { id: "memory", label: "What it remembers…" },
@@ -430,6 +437,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     else if (picked === "edit") open({ kind: "captain", captain, section: null });
     else if (picked === "routines") open({ kind: "routines", captain });
     else if (picked === "memory") open({ kind: "memory", captain });
+    else if (picked === "work") open({ kind: "work", captain });
     else if (picked === "cloud") void askForCloud(captain);
     else if (picked.startsWith("home:")) {
       const home = machines.find((entry) => picked === `home:${entry.environmentId}`);
@@ -745,6 +753,8 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
           {busy > 0 ? `${busy} ${busy === 1 ? "thread" : "threads"} running` : "Working"}
         </span>
       );
+    if (tallyOf(boardsOf(work.work, captain.bodies))?.isStuck)
+      return <span className="text-amber-600 dark:text-amber-400">Its tasks don't move</span>;
     return (
       [captain.role, machineOf(captain.thread.environmentId)].filter(Boolean).join(" · ") ||
       "Captain"
@@ -1153,8 +1163,17 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
           onClose={close}
         />
       ) : null}
+      {request?.kind === "work" ? (
+        <WorkDialog
+          key={request.captain.key}
+          captain={captainWith(request.captain.key) ?? request.captain}
+          onAsk={() => open({ kind: "ask", captain: request.captain })}
+          onClose={close}
+        />
+      ) : null}
       <AppGrants threads={props.threads} />
       <TriggerLoader machines={props.connectedEnvironmentIds} />
+      <WorkLoader machines={props.connectedEnvironmentIds} />
       <EverywhereSync
         captains={captains}
         routeThreadKey={routeThreadKey}
@@ -1203,8 +1222,15 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
     );
   if (props.view !== null) {
     const shown = props.view === "inbox" ? views.inbox : views.active;
+    const asks =
+      props.view === "inbox" ? captains.flatMap((entry) => openAsks(work, entry.bodies)) : [];
     return (
       <>
+        {asks.length > 0 ? (
+          <div className="pt-2">
+            <NeedsYou captains={captains} onOpen={props.onOpen} isWhole />
+          </div>
+        ) : null}
         <ul className="flex flex-col gap-px pt-2">
           {shown.map((thread) => {
             const captain = captains.find((entry) => isCaptainAt(entry, threadKeyOf(thread)));
@@ -1219,7 +1245,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
             );
           })}
         </ul>
-        {shown.length === 0 ? (
+        {shown.length + asks.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-2 py-10 text-center text-sidebar-muted-foreground text-xs">
             <PixelAvatar
               look={{ name: "coffee", color: "gray" }}
@@ -1241,6 +1267,7 @@ export function CaptainSidebar(props: CaptainSidebarProps) {
 
   return (
     <div className="flex flex-col pb-1">
+      <NeedsYou captains={captains} onOpen={props.onOpen} />
       <div {...{ [DROP.tiles]: tilesAreRows ? "rows" : "grid" }}>
         <div className="flex h-10 items-center gap-0.5 ps-2 pe-0.5">
           <span className="flex-1 font-medium text-sidebar-muted-foreground text-sm">Captains</span>
