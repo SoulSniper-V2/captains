@@ -906,7 +906,9 @@ function act(what, name) {
   const trigger = readTrigger(name);
   if (trigger === null) return;
   for (const file of asksFor(name, trigger)) fs.rmSync(file, { force: true });
-  if (what === "rm") return fs.rmSync(folder(name), { recursive: true, force: true });
+  if (what === "rm")
+    // Windows keeps the folder busy until the lookout has stopped the program in it.
+    return fs.rmSync(folder(name), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   if (what === "on" || what === "off") {
     // What was missed while it was off is old news, so it starts over.
     const file = path.join(folder(name), "state.json");
